@@ -1,0 +1,7 @@
+# LADEGAMS
+
+- Deploy the contents of `app/` directly to a static web server. There is no dependency install, build, or automated test suite; both pages use the bundled `app/js-yaml/js-yaml.min.js`.
+- For local smoke tests, serve a scratch copy of `app/` with `python3 -m http.server 8000 --directory /path/to/copied-app`. Set `<base href="http://localhost:8000/">` in **both** `index.html` and `info.html` in that copy. `file://` is not a valid test: both pages fetch `custom_data.yaml` over HTTP in normal use, and the checked-in base points to `ladegams.example`.
+- `index.html`/`app.js` populate the station picker in YAML order and select the first operator on load. Smoke-test switching operators and both recommendation cards, then open `info.html`/`info.js` to check the shared `meta` fields and optional privacy/imprint links.
+- `app/custom_data.yaml` is both the shipped example and the live configuration format. Use string operator IDs (the picker compares them strictly), YAML aliases to pass card objects from `cards` into `preferred_card` / `fallback_card`, and case-exact logo paths. Use `operator_info` (underscore), as read by `app.js`.
+- Preserve the deployed `custom_data.yaml` and `custom_images/` during upgrades. For subdirectory installs, use a trailing slash in both HTML base URLs and adjust `manifest.webmanifest`'s `start_url` and root-relative icon URLs; the HTML base does not fix those manifest paths.
