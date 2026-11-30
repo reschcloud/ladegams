@@ -63,3 +63,18 @@ Damit du die LADEGAMS wie eine "echte" App am iPhone nutzen kannst, füge sie zu
 ### Support und Kontakt
 
 Feedback und Feature Requests sind willkommen! Wenn dir mein Tool hilft, freue ich mich sehr über eine kleine Unterstützung auf [Kofi](https://ko-fi.com/reschcloud).
+
+---
+
+### Lizenz
+
+LADEGAMS ist freie Software und steht unter der **European Union Public Licence v. 1.2 (EUPL-1.2)**. Der vollständige Lizenztext liegt in [LICENSE](LICENSE).
+
+Die EUPL-1.2 ist unter anderem mit der GPLv3, der AGPLv3 und der MPL 2.0 kompatibel.
+
+Folgende Drittanbieter-Komponenten werden mitgeliefert:
+
+- `app/js-yaml/` – js-yaml 4.1.1, MIT-Lizenz (siehe `app/js-yaml/LICENSE`)
+- `app/fonts/suse/` – SUSE-Font, SIL Open Font License 1.1 (siehe `app/fonts/suse/OFL.txt`)
+
+Die in `app/custom_images/` enthaltenen Marken- und Betreiberlogos sind Eigentum der jeweiligen Rechteinhaber. Sie dienen ausschließlich der Kennzeichnung der entsprechenden Ladekarten und Ladestationen; die EUPL-1.2 gewährt keine Marken- oder sonstigen Kennzeichenrechte daran.

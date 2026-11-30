@@ -1,3 +1,8 @@
+/*
+ * Copyright (C) 2025 Michael Resch
+ * Licensed under the EUPL-1.2 (SPDX-License-Identifier: EUPL-1.2)
+ */
+
 let DATA = null;
 
 const elPageTitle = document.getElementById("pageTitle");
