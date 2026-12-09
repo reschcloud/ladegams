@@ -16,6 +16,10 @@
   --accent:#6ea8fe;
   --ok:#97e860;
 
+  --warn:#e0a63c;
+  --warn-text:#8f5c0c;
+  --warn-soft:rgba(224,166,60,.16);
+
   --shadow: 3px 3px 10px rgba(0,0,0,.15);
 
   --r:20px;
@@ -609,6 +613,10 @@ select option{
     --accent:#6ea8fe;
     --ok:#97e860;
 
+    --warn:#f0b45a;
+    --warn-text:#f3c477;
+    --warn-soft:rgba(240,180,90,.16);
+
     --shadow: 3px 3px 10px rgba(0,0,0,.45);
   }
 
@@ -761,7 +769,7 @@ code{color:var(--accent)}
 }
 
 .ed-issue--error{ border-left-color: #d4574e; }
-.ed-issue--warn{ border-left-color: #e0a63c; }
+.ed-issue--warn{ border-left-color: var(--warn); }
 
 .ed-grid{
   display: grid;
@@ -966,4 +974,102 @@ body.ed-dragging::after{
   }
 
   .ed-select{ max-width: none; }
+}
+
+
+/* ===================================================================== */
+/* Betreiber-Hinweis als Modal (index.html)                              */
+/* ===================================================================== */
+
+.info-dialog{
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(420px, calc(100vw - 32px));
+  height: fit-content;
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  overflow: visible;
+}
+
+.info-dialog::backdrop{
+  background: rgba(20,22,30,.45);
+  backdrop-filter: blur(2px);
+}
+
+.info-dialog-inner{
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 0 20px 20px;
+  border-radius: var(--r);
+  border: 1px solid var(--border);
+  border-top: 4px solid var(--warn);
+  background: var(--bg0);
+  box-shadow: var(--shadow);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+}
+
+.info-dialog-head{
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 -20px;
+  padding: 16px 20px 12px;
+  background: var(--warn-soft);
+}
+
+.info-dialog-heading{
+  min-width: 0;
+}
+
+.info-dialog-kicker{
+  font-size: var(--f-small);
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--warn-text);
+  margin-bottom: 2px;
+}
+
+.info-dialog-logo{
+  width: 72px;
+  height: 48px;
+  object-fit: contain;
+  border-radius: 6px;
+  padding: 4px;
+  background: whitesmoke;
+}
+
+.info-dialog-title{
+  font-size: var(--f-large);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.info-dialog-text{
+  font-size: var(--f-medium);
+  line-height: 1.5;
+  white-space: pre-line;
+}
+
+.info-dialog-ok{
+  min-height: 48px;
+  padding: 12px 18px;
+  border: 0;
+  border-radius: var(--r2);
+  background: var(--text);
+  color: var(--bg0);
+  font: inherit;
+  font-size: var(--f-medium);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.info-dialog-ok:active{
+  transform: translateY(1px);
 }

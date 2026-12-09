@@ -131,6 +131,21 @@
     </div>
   </footer>
 
+  <!-- Hinweis zum Betreiber: muss mit "Verstanden" bestätigt werden -->
+  <dialog id="infoDialog" class="info-dialog" aria-labelledby="infoDialogTitle">
+    <div class="info-dialog-inner">
+      <div class="info-dialog-head">
+        <img id="infoDialogLogo" class="info-dialog-logo hidden" alt="">
+        <div class="info-dialog-heading">
+          <div class="info-dialog-kicker">⚠️ Hinweis</div>
+          <div id="infoDialogTitle" class="info-dialog-title"></div>
+        </div>
+      </div>
+      <div id="infoDialogText" class="info-dialog-text"></div>
+      <button id="infoDialogOk" class="info-dialog-ok" type="button">Verstanden</button>
+    </div>
+  </dialog>
+
   <script src="app.js"></script>
 </body>
 </html>

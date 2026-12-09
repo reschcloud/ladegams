@@ -232,7 +232,7 @@
                    placeholder="./custom_images/betreiber.svg">
           </label>
           <label class="ed-field">
-            <span>Betreiber-Info (optional)</span>
+            <span>Betreiber-Info (erscheint als Hinweis)</span>
             <input type="text" data-bind="operators.${index}.operator_info"
                    value="${esc(op.operator_info)}">
           </label>

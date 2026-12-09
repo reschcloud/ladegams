@@ -85,6 +85,9 @@ operators:
 - **Einrückung** immer 2 Leerzeichen pro Ebene; Texte in Anführungszeichen oder als
   mehrzeiliger Block mit `|`.
 - **Reihenfolge:** Die Auswahlliste zeigt die Betreiber in der Reihenfolge der Datei.
+- **`operator_info`** erscheint beim Auswählen der Station als leicht warnendes Hinweis-Fenster,
+  das mit „Verstanden“ bestätigt werden muss; danach steht der Text weiterhin unter dem
+  Betreiberlogo.
 - **Logos:** SVG oder PNG mit transparentem Hintergrund; der Dateiname muss exakt dem Pfad in
   der YAML entsprechen (Groß-/Kleinschreibung zählt).
 - **Prüfen:** `node scripts/check.js` meldet fehlende Logos, doppelte IDs und

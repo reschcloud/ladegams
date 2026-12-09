@@ -18,6 +18,11 @@ const elOperatorLogo = document.getElementById("operatorLogo");
 const elErrorState = document.getElementById("errorState");
 const elErrorText  = document.getElementById("errorText");
 const elCardsSection = document.getElementById("cardsSection");
+const elInfoDialog = document.getElementById("infoDialog");
+const elInfoDialogLogo = document.getElementById("infoDialogLogo");
+const elInfoDialogTitle = document.getElementById("infoDialogTitle");
+const elInfoDialogText = document.getElementById("infoDialogText");
+const elInfoDialogOk = document.getElementById("infoDialogOk");
 
 
 
@@ -125,7 +130,49 @@ function setRecommendedPill(operatorName) {
   }
 }
 
-function onSelectChange() {
+// Betreiber-Hinweis als Modal: erscheint beim Auswählen einer Station und lässt
+// sich nur mit "Verstanden" schließen (kein Escape, kein Klick daneben).
+function openOperatorInfo(operator) {
+  const text = String(operator?.operator_info || "").trim();
+  if (!text || !elInfoDialog) return;
+
+  elInfoDialogTitle.textContent = operator.name || "";
+  elInfoDialogText.textContent = text;
+
+  if (operator.logo) {
+    elInfoDialogLogo.src = operator.logo;
+    elInfoDialogLogo.alt = `${operator.name} Logo`;
+    elInfoDialogLogo.classList.remove("hidden");
+  } else {
+    elInfoDialogLogo.removeAttribute("src");
+    elInfoDialogLogo.alt = "";
+    elInfoDialogLogo.classList.add("hidden");
+  }
+
+  if (typeof elInfoDialog.showModal === "function") {
+    if (!elInfoDialog.open) elInfoDialog.showModal();
+  } else {
+    elInfoDialog.setAttribute("open", "");
+  }
+
+  elInfoDialogOk.focus();
+}
+
+function closeOperatorInfo() {
+  if (!elInfoDialog) return;
+
+  if (typeof elInfoDialog.close === "function" && elInfoDialog.open) {
+    elInfoDialog.close();
+  } else {
+    elInfoDialog.removeAttribute("open");
+  }
+}
+
+elInfoDialogOk.addEventListener("click", closeOperatorInfo);
+elInfoDialog.addEventListener("cancel", (event) => event.preventDefault());
+
+function onSelectChange(options) {
+  const announce = !!(options && options.announce);
   const id = elSelect.value;
   const op = (DATA?.operators || []).find(o => o.id === id);
   if (!op) return;
@@ -154,6 +201,9 @@ function onSelectChange() {
       elOperatorHeader.classList.remove("is-switching");
       elCardsSection.classList.remove("is-switching");
     });
+
+    // Nur bei einer Auswahl durch die Nutzerin, nicht beim ersten Laden.
+    if (announce) openOperatorInfo(op);
   }, 140);
 }
 
@@ -244,5 +294,5 @@ async function loadYaml() {
   }
 }
 
-elSelect.addEventListener("change", onSelectChange);
+elSelect.addEventListener("change", () => onSelectChange({ announce: true }));
 loadYaml();

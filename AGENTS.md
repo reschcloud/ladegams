@@ -67,6 +67,9 @@ python3 -m http.server 8000 --directory app
   IDs are strings (the picker compares them strictly), cards are passed by YAML alias
   (`&bmw` / `*bmw`), logo paths are case-exact, and the operator field is `operator_info`
   (underscore), as read by `app.js`.
+- `operator_info` opens the `<dialog id="infoDialog">` on every selection by the user (not on
+  first load) and can only be closed with "Verstanden": `cancel` (Esc) is prevented, a click
+  next to the dialog does nothing. Do not add a second close path without asking.
 - The editor is a maintenance tool, not part of the app: keep `editor.*` out of
   `PRECACHE_URLS` and `noindex`; the only entry point is the "Konfiguration" link in the
   info footer. Its YAML output must stay round-trip-stable — `scripts/check.js` parses
