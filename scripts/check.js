@@ -157,6 +157,52 @@ function checkLogo(base, logo, where) {
   }
 }
 
+/* --------------------------------------------------- Konfigurations-Editor */
+
+// Der Editor erzeugt YAML aus einem Modell. Der Test stellt sicher, dass dabei
+// nichts verloren geht, die Datei gültig bleibt und der ZIP-Export stimmt.
+if (data) {
+  const editorLib = require(path.join(APP, "editor-lib.js"));
+  const jsyaml = require(path.join(APP, "js-yaml", "js-yaml.min.js"));
+
+  const normalize = (value) => {
+    if (Array.isArray(value)) return value.map(normalize);
+    if (value && typeof value === "object") {
+      const out = {};
+      for (const key of Object.keys(value).sort()) {
+        const entry = normalize(value[key]);
+        if (entry === "" || entry === null || entry === undefined) continue;
+        out[key] = entry;
+      }
+      return out;
+    }
+    if (typeof value === "string") return value.replace(/[ \t]+$/gm, "").replace(/\s+$/, "");
+    return value;
+  };
+
+  try {
+    const roundtrip = jsyaml.load(editorLib.toYaml(editorLib.toModel(data)));
+    if (JSON.stringify(normalize(data)) !== JSON.stringify(normalize(roundtrip))) {
+      fail("app/editor-lib.js: YAML-Roundtrip verändert die Konfiguration");
+    }
+  } catch (err) {
+    fail(`app/editor-lib.js: ${err.message}`);
+  }
+
+  const issues = editorLib.validate(editorLib.toModel(data));
+  for (const issue of issues) {
+    if (issue.level === "error") {
+      fail(`app/custom_data.yaml (Editor-Prüfung): ${issue.where}: ${issue.message}`);
+    }
+  }
+
+  const zip = editorLib.createZip([{ name: "custom_data.yaml", data: "test" }]);
+  const signature = [0x50, 0x4b, 0x03, 0x04]; // "PK\x03\x04"
+  if (!signature.every((byte, index) => zip[index] === byte)) {
+    fail("app/editor-lib.js: ZIP-Export erzeugt keine gültige Datei");
+  }
+}
+
 /* ------------------------------------------------------------------ Version */
 
 // Die Version steht an zwei Stellen und muss übereinstimmen: angezeigte Version

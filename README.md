@@ -92,6 +92,25 @@ operators:
 
 Die Felder im Einzelnen stehen als Kommentar in der Datei selbst.
 
+### Konfiguration bearbeiten (Editor)
+
+Wer die Datei nicht von Hand schreiben will: `editor.html` im Browser öffnen, also
+`https://<server>/editor.html`. Der Editor liest die vorhandene `custom_data.yaml` (oder das
+Beispiel), bietet Formulare für Allgemein, Ladekarten und Ladestationen, prüft Pflichtfelder
+und doppelte IDs und zeigt eine Vorschau der Karten. Alles läuft im Browser – der Editor
+ändert nichts auf dem Server.
+
+![Editor mit Formularen für Allgemein und Ladekarten](docs/screenshots/editor.png)
+
+- **Logos:** Über „Logo-Datei …“ lässt sich je Karte und Ladestation ein Bild auswählen. Der
+  Editor legt es unter `custom_images/` ab und trägt den Pfad ein. „Logos prüfen“ meldet,
+  welche Pfade auf dem Server fehlen.
+- **Speichern:** „ZIP herunterladen“ liefert `custom_data.yaml` und `custom_images/`
+  zusammen – im Webroot entpacken, fertig. Ohne hochgeladene Logos genügt „Nur YAML
+  herunterladen“.
+- **Grenzen:** Kommentare der Originaldatei gehen beim Speichern verloren, unbekannte Felder
+  bleiben erhalten. Die Seite ist auf `noindex` gesetzt und nicht Teil der App.
+
 ## Betrieb
 
 ### HTTPS

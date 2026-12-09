@@ -4,18 +4,9 @@ Offene Punkte und Ideen. Erledigtes wird entfernt (die Release-Notes halten es f
 
 ## Nächstes
 
-- [ ] **Editor für `custom_data.yaml`** – festgehalten am 2026-12-01
-
-  Die Datenpflege läuft derzeit ausschließlich über eine handgeschriebene YAML-Datei
-  (Einrückung, Anführungszeichen, exakte Logo-Dateinamen). Das ist fehleranfällig und
-  für nicht-technische Nutzer:innen eine hohe Hürde.
-
-  Offen / zu klären:
-
-  - Form: Web-Editor direkt in `app/` (lädt und erzeugt `custom_data.yaml`) oder eigenständiges Tool
-  - Umfang: nur Karten/Betreiber pflegen oder auch Logos, `meta`, `operator_info`
-  - Validierung: Struktur prüfen, unbekannte Felder und fehlende Logos melden
-  - Ausgabe: Download der fertigen Datei bzw. Speichern auf dem Server
+- [ ] **`custom_data.yaml` ohne Handarbeit prüfen** – die Validierung im Editor deckt
+  Pflichtfelder, doppelte IDs und Logo-Pfade ab; ein Abgleich gegen die echte
+  Dateisystem-Prüfung (`scripts/check.js`) passiert nur lokal vor dem Release.
 
 ## Angleichung an den reschcloud-Standard
 

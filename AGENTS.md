@@ -48,6 +48,10 @@ python3 -m http.server 8000 --directory app
 - `app/sw.js`, `app/sw-register.js` – offline cache: precache of the app shell, network-first
   for pages and the YAML, stale-while-revalidate for everything else.
 - `app/version.js`, `app/update-check.js` – installed version and the daily release check.
+- `app/editor.html`, `app/editor.js`, `app/editor-lib.js` – configuration editor for
+  maintainers: forms for `custom_data.yaml`, live preview, export as YAML or as a ZIP with
+  `custom_data.yaml` and `custom_images/`. `editor-lib.js` holds the DOM-free logic (model,
+  YAML emitter, ZIP writer, validation) and is covered by `scripts/check.js`.
 - `scripts/` – `check.js` (verification), `release.sh`, `github-settings.sh`.
 
 ## Invariants and pitfalls
@@ -63,6 +67,13 @@ python3 -m http.server 8000 --directory app
   IDs are strings (the picker compares them strictly), cards are passed by YAML alias
   (`&bmw` / `*bmw`), logo paths are case-exact, and the operator field is `operator_info`
   (underscore), as read by `app.js`.
+- The editor is a maintenance tool, not part of the app: keep `editor.*` out of
+  `PRECACHE_URLS`, out of the app UI and `noindex`. Its YAML output must stay
+  round-trip-stable — `scripts/check.js` parses `custom_data.yaml` through
+  `editor-lib.js` and compares the result; keep that green when changing the emitter.
+- Logo handling in the editor: uploaded files are kept in memory, referenced as
+  `./custom_images/<name>` and exported together with the YAML as a store-only ZIP
+  (`editor-lib.js`, no dependency).
 - Preserve the deployed `custom_data.yaml` and `custom_images/` during upgrades – they are
   the operator's data, not the project's.
 - The browser loads nothing from third parties. The only outgoing request is the update check

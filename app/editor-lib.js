@@ -1,0 +1,513 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Michael Resch
+ * SPDX-License-Identifier: EUPL-1.2
+ */
+
+/*
+ * Reine Logik des Konfigurations-Editors – ohne DOM, damit sie sich in Node
+ * testen lässt (scripts/check.js macht das):
+ *
+ *   EditorLib.toModel(yamlDaten)   → bearbeitbares Modell
+ *   EditorLib.toYaml(modell)       → custom_data.yaml als Text
+ *   EditorLib.validate(modell)     → Liste von Fehlern und Hinweisen
+ *   EditorLib.createZip(dateien)   → ZIP als Uint8Array (ohne Kompression)
+ *
+ * Die YAML-Ausgabe hält sich an das Format der ausgelieferten Datei: Karten als
+ * Anker (&bmw), Betreiber verweisen mit *bmw darauf.
+ */
+
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) {
+    module.exports = factory();
+  } else {
+    root.EditorLib = factory();
+  }
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+
+  const CARD_LOGO_DIR = "./custom_images/";
+
+  /* ------------------------------------------------------------- Modell */
+
+  function slugify(text, fallback) {
+    const slug = String(text || "")
+      .toLowerCase()
+      .replace(/ä/g, "ae")
+      .replace(/ö/g, "oe")
+      .replace(/ü/g, "ue")
+      .replace(/ß/g, "ss")
+      .replace(/[^a-z0-9]+/g, "")
+      .slice(0, 24);
+    return slug || fallback || "karte";
+  }
+
+  function uniqueKey(base, taken) {
+    let key = base;
+    let counter = 2;
+    while (taken.has(key)) {
+      key = `${base}${counter}`;
+      counter += 1;
+    }
+    taken.add(key);
+    return key;
+  }
+
+  function toModel(data) {
+    const source = data && typeof data === "object" ? data : {};
+    const meta = source.meta && typeof source.meta === "object" ? source.meta : {};
+
+    const model = {
+      meta: {
+        page_title: str(meta.page_title),
+        intro_text: str(meta.intro_text),
+        info_page_text: str(meta.info_page_text),
+        datenschutz_url: str(meta.info_page_datenschutz_url),
+        impressum_url: str(meta.info_page_impressum_url),
+        extra: omit(meta, [
+          "page_title",
+          "intro_text",
+          "info_page_text",
+          "info_page_datenschutz_url",
+          "info_page_impressum_url"
+        ])
+      },
+      cards: [],
+      operators: []
+    };
+
+    // Karten: Schlüssel bleiben erhalten, damit die Anker im YAML stabil sind.
+    const rawCards = source.cards && typeof source.cards === "object" ? source.cards : {};
+    const taken = new Set();
+    const byReference = new Map();
+
+    for (const [key, card] of Object.entries(rawCards)) {
+      if (!card || typeof card !== "object") continue;
+      const entry = {
+        key: uniqueKey(key, taken),
+        name: str(card.name),
+        logo: str(card.logo),
+        extra: omit(card, ["name", "logo"])
+      };
+      model.cards.push(entry);
+      byReference.set(card, entry.key);
+    }
+
+    const findCard = (card) => {
+      if (!card || typeof card !== "object") return "";
+      if (byReference.has(card)) return byReference.get(card);
+
+      // Kein Alias im YAML: über Name und Logo zuordnen oder neu anlegen.
+      const match = model.cards.find(
+        (entry) => entry.name === str(card.name) && entry.logo === str(card.logo)
+      );
+      if (match) return match.key;
+
+      const entry = {
+        key: uniqueKey(slugify(card.name, "karte"), taken),
+        name: str(card.name),
+        logo: str(card.logo),
+        extra: omit(card, ["name", "logo"])
+      };
+      model.cards.push(entry);
+      byReference.set(card, entry.key);
+      return entry.key;
+    };
+
+    const operators = Array.isArray(source.operators) ? source.operators : [];
+    for (const op of operators) {
+      if (!op || typeof op !== "object") continue;
+      model.operators.push({
+        id: str(op.id),
+        name: str(op.name),
+        logo: str(op.logo),
+        operator_info: str(op.operator_info),
+        preferred: {
+          card: findCard(op.preferred_card),
+          price: str(op.preferred_card_price),
+          info: str(op.preferred_card_info)
+        },
+        fallback: {
+          card: findCard(op.fallback_card),
+          price: str(op.fallback_card_price),
+          info: str(op.fallback_card_info)
+        },
+        extra: omit(op, [
+          "id",
+          "name",
+          "logo",
+          "operator_info",
+          "preferred_card",
+          "preferred_card_price",
+          "preferred_card_info",
+          "fallback_card",
+          "fallback_card_price",
+          "fallback_card_info"
+        ])
+      });
+    }
+
+    return model;
+  }
+
+  function emptyModel() {
+    return {
+      meta: {
+        page_title: "LADEGAMS.app",
+        intro_text: "Meine individuellen Ladekarten",
+        info_page_text: "",
+        datenschutz_url: "",
+        impressum_url: "",
+        extra: {}
+      },
+      cards: [],
+      operators: []
+    };
+  }
+
+  /* --------------------------------------------------------------- YAML */
+
+  const HEADER = [
+    "# -----------------------------------------------------------------------------------------#",
+    "# LADEGAMS-Konfiguration                                                                   #",
+    "# Erzeugt mit dem Konfigurations-Editor (editor.html).                                    #",
+    "# In dieser Datei werden die Ladekarten, Ladestationsbetreiber, Preise und Infos gepflegt! #",
+    "#                                                                                          #",
+    "# Die korrekte Einrückung (2 Leerzeichen pro Ebene) ist unbedingt zu beachten!             #",
+    "# Alle Texte müssen entweder in \"Anführungszeichen\" gesetzt oder mit \"|\" begonnen werden!  #",
+    "# -----------------------------------------------------------------------------------------#"
+  ].join("\n");
+
+  function toYaml(model) {
+    const lines = [HEADER, "meta:"];
+    const meta = model.meta || {};
+
+    lines.push(`  page_title: ${scalar(meta.page_title, 4)}`);
+    lines.push(`  intro_text: ${scalar(meta.intro_text, 4)}`);
+    lines.push(`  info_page_text: ${scalar(meta.info_page_text, 4)}`);
+    lines.push(`  info_page_datenschutz_url: ${scalar(meta.datenschutz_url, 4)}`);
+    lines.push(`  info_page_impressum_url: ${scalar(meta.impressum_url, 4)}`);
+    lines.push(...mapping(meta.extra, 2));
+
+    // Ankernamen einmal festlegen: Definition und Verweis müssen zusammenpassen.
+    const used = new Set();
+    const anchors = new Map();
+    for (const card of model.cards || []) {
+      anchors.set(card.key, yamlKey(card.key, used));
+    }
+
+    lines.push("", "# Ladekarten:", "cards:");
+
+    for (const card of model.cards || []) {
+      const key = anchors.get(card.key);
+      lines.push(`  ${key}: &${key}`);
+      lines.push(`    name: ${scalar(card.name, 4)}`);
+      lines.push(`    logo: ${scalar(card.logo, 4)}`);
+      lines.push(...mapping(card.extra, 4));
+    }
+
+    lines.push("", "# Ladestations-Betreiber:", "operators:");
+
+    for (const op of model.operators || []) {
+      lines.push(`  - id: ${scalar(op.id, 6)}`);
+      lines.push(`    name: ${scalar(op.name, 6)}`);
+      lines.push(`    logo: ${scalar(op.logo, 6)}`);
+
+      const preferred = anchors.get(op.preferred.card);
+      if (preferred) lines.push(`    preferred_card: *${preferred}`);
+      lines.push(`    preferred_card_price: ${scalar(op.preferred.price, 6)}`);
+      lines.push(`    preferred_card_info: ${scalar(op.preferred.info, 6)}`);
+
+      const fallback = anchors.get(op.fallback.card);
+      if (fallback) lines.push(`    fallback_card: *${fallback}`);
+      lines.push(`    fallback_card_price: ${scalar(op.fallback.price, 6)}`);
+      lines.push(`    fallback_card_info: ${scalar(op.fallback.info, 6)}`);
+
+      if (str(op.operator_info).trim()) {
+        lines.push(`    operator_info: ${scalar(op.operator_info, 6)}`);
+      }
+      lines.push(...mapping(op.extra, 4));
+    }
+
+    return `${lines.join("\n").replace(/\n{3,}/g, "\n\n")}\n`;
+  }
+
+  // Schlüsselnamen müssen gültige YAML-Schlüssel und Anker sein.
+  function yamlKey(key, taken) {
+    let base = String(key || "karte").replace(/[^A-Za-z0-9_-]/g, "");
+    if (!base || /^[0-9]/.test(base)) base = `karte${base}`;
+    let result = base;
+    let counter = 2;
+    while (taken.has(result)) {
+      result = `${base}${counter}`;
+      counter += 1;
+    }
+    taken.add(result);
+    return result;
+  }
+
+  // Einzelner Skalar: JSON-String ist gültiges YAML, mehrzeilig als Blocktext.
+  // indent = Einrückung des Inhalts, wenn daraus ein Blocktext wird.
+  function scalar(value, indent) {
+    const text = str(value);
+    if (text === "") return '""';
+
+    if (text.includes("\n")) {
+      const body = text
+        .replace(/\r\n/g, "\n")
+        .replace(/[ \t]+$/gm, "")
+        .replace(/\n+$/, "");
+      // `|` behält den abschließenden Zeilenumbruch, `|-` schneidet ihn ab.
+      const indicator = /\n$/.test(text) ? "|" : "|-";
+      const pad = " ".repeat(indent || 4);
+      return `${indicator}\n${body
+        .split("\n")
+        .map((line) => (line === "" ? "" : pad + line))
+        .join("\n")}`;
+    }
+
+    return JSON.stringify(text);
+  }
+
+  function mapping(object, indent) {
+    if (!object || typeof object !== "object") return [];
+
+    const pad = " ".repeat(indent);
+    const lines = [];
+
+    for (const [key, value] of Object.entries(object)) {
+      if (value === undefined || value === null) continue;
+
+      if (Array.isArray(value)) {
+        const nested = sequence(value, indent + 2);
+        if (nested.length) lines.push(`${pad}${key}:`, ...nested);
+        continue;
+      }
+
+      if (typeof value === "object") {
+        const nested = mapping(value, indent + 2);
+        if (nested.length) lines.push(`${pad}${key}:`, ...nested);
+        continue;
+      }
+
+      lines.push(`${pad}${key}: ${scalar(value, indent + 2)}`);
+    }
+
+    return lines;
+  }
+
+  function sequence(array, indent) {
+    const pad = " ".repeat(indent);
+    const lines = [];
+
+    for (const value of array) {
+      if (value === undefined || value === null) continue;
+
+      if (Array.isArray(value) || typeof value === "object") {
+        const nested = mapping(value, indent + 2);
+        if (!nested.length) continue;
+        lines.push(`${pad}- ${nested[0].trim()}`);
+        lines.push(...nested.slice(1));
+        continue;
+      }
+
+      lines.push(`${pad}- ${scalar(value, indent + 2)}`);
+    }
+
+    return lines;
+  }
+
+  /* ----------------------------------------------------------- Prüfungen */
+
+  function validate(model) {
+    const issues = [];
+    const add = (level, where, message) => issues.push({ level, where, message });
+    const meta = model.meta || {};
+
+    if (!str(meta.page_title).trim()) {
+      add("warn", "Allgemein", "Ohne Seitentitel zeigt die App „LADEGAMS.app“.");
+    }
+    for (const url of [meta.datenschutz_url, meta.impressum_url]) {
+      if (str(url).trim() && !/^https?:\/\//i.test(url)) {
+        add("warn", "Allgemein", `Link „${url}“ beginnt nicht mit http:// oder https://.`);
+      }
+    }
+
+    const cardKeys = new Set();
+    (model.cards || []).forEach((card, index) => {
+      const where = `Ladekarte ${index + 1}`;
+      if (!str(card.name).trim()) add("error", where, "Name fehlt.");
+      if (!str(card.logo).trim()) add("warn", where, "Ohne Logo zeigt die Karte nur den Namen.");
+      else if (!isImagePath(card.logo)) {
+        add("warn", where, `Logo „${card.logo}“ ist kein Pfad auf .svg, .png, .jpg oder .webp.`);
+      }
+      if (cardKeys.has(card.key)) add("error", where, `Schlüssel „${card.key}“ ist doppelt.`);
+      cardKeys.add(card.key);
+    });
+
+    const ids = new Set();
+    (model.operators || []).forEach((op, index) => {
+      const where = `Ladestation ${index + 1}`;
+
+      if (!str(op.name).trim()) add("error", where, "Name fehlt.");
+
+      const id = str(op.id).trim();
+      if (!id) add("error", where, "ID fehlt.");
+      else if (/\s/.test(id)) add("warn", where, "ID enthält Leerzeichen – besser ohne.");
+      else if (ids.has(id)) add("error", where, `ID „${id}“ ist doppelt.`);
+      ids.add(id);
+
+      if (str(op.logo).trim() && !isImagePath(op.logo)) {
+        add("warn", where, `Logo „${op.logo}“ ist kein Pfad auf .svg, .png, .jpg oder .webp.`);
+      }
+
+      for (const [slot, label] of [
+        [op.preferred, "Empfohlene Karte"],
+        [op.fallback, "Alternative"]
+      ]) {
+        if (!slot.card) {
+          add("warn", where, `${label} ist nicht gesetzt.`);
+        } else if (!(model.cards || []).some((card) => card.key === slot.card)) {
+          add("error", where, `${label} verweist auf eine unbekannte Karte.`);
+        }
+      }
+    });
+
+    if (!(model.operators || []).length) {
+      add("error", "Ladestationen", "Mindestens eine Ladestation ist nötig.");
+    }
+
+    return issues;
+  }
+
+  function isImagePath(path) {
+    return /^[^:]*(\.svg|\.png|\.jpg|\.jpeg|\.webp)$/i.test(str(path).trim());
+  }
+
+  /* ---------------------------------------------------------------- ZIP */
+
+  function createZip(files) {
+    const entries = files.map((file) => {
+      const name = encodeUtf8(file.name);
+      const data = typeof file.data === "string" ? encodeUtf8(file.data) : file.data;
+      return { name, data, crc: crc32(data) };
+    });
+
+    const now = new Date();
+    const dosTime =
+      (now.getHours() << 11) | (now.getMinutes() << 5) | Math.floor(now.getSeconds() / 2);
+    const dosDate =
+      ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+
+    let size = 22;
+    for (const entry of entries) {
+      size += 30 + entry.name.length + entry.data.length;
+      size += 46 + entry.name.length;
+    }
+
+    const out = new Uint8Array(size);
+    const view = new DataView(out.buffer);
+    let offset = 0;
+    const offsets = [];
+
+    for (const entry of entries) {
+      offsets.push(offset);
+      view.setUint32(offset, 0x04034b50, true); // local file header
+      view.setUint16(offset + 4, 20, true); // version
+      view.setUint16(offset + 6, 0x0800, true); // UTF-8
+      view.setUint16(offset + 8, 0, true); // store
+      view.setUint16(offset + 10, dosTime, true);
+      view.setUint16(offset + 12, dosDate, true);
+      view.setUint32(offset + 14, entry.crc, true);
+      view.setUint32(offset + 18, entry.data.length, true);
+      view.setUint32(offset + 22, entry.data.length, true);
+      view.setUint16(offset + 26, entry.name.length, true);
+      view.setUint16(offset + 28, 0, true);
+      out.set(entry.name, offset + 30);
+      out.set(entry.data, offset + 30 + entry.name.length);
+      offset += 30 + entry.name.length + entry.data.length;
+    }
+
+    const directoryOffset = offset;
+
+    entries.forEach((entry, index) => {
+      view.setUint32(offset, 0x02014b50, true); // central directory
+      view.setUint16(offset + 4, 20, true);
+      view.setUint16(offset + 6, 20, true);
+      view.setUint16(offset + 8, 0x0800, true);
+      view.setUint16(offset + 10, 0, true);
+      view.setUint16(offset + 12, dosTime, true);
+      view.setUint16(offset + 14, dosDate, true);
+      view.setUint32(offset + 16, entry.crc, true);
+      view.setUint32(offset + 20, entry.data.length, true);
+      view.setUint32(offset + 24, entry.data.length, true);
+      view.setUint16(offset + 28, entry.name.length, true);
+      view.setUint16(offset + 30, 0, true);
+      view.setUint16(offset + 32, 0, true);
+      view.setUint16(offset + 34, 0, true);
+      view.setUint16(offset + 36, 0, true);
+      view.setUint32(offset + 38, 0, true);
+      view.setUint32(offset + 42, offsets[index], true);
+      out.set(entry.name, offset + 46);
+      offset += 46 + entry.name.length;
+    });
+
+    view.setUint32(offset, 0x06054b50, true); // end of central directory
+    view.setUint16(offset + 4, 0, true);
+    view.setUint16(offset + 6, 0, true);
+    view.setUint16(offset + 8, entries.length, true);
+    view.setUint16(offset + 10, entries.length, true);
+    view.setUint32(offset + 12, offset - directoryOffset, true);
+    view.setUint32(offset + 16, directoryOffset, true);
+    view.setUint16(offset + 20, 0, true);
+
+    return out;
+  }
+
+  const CRC_TABLE = (() => {
+    const table = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      table[i] = c >>> 0;
+    }
+    return table;
+  })();
+
+  function crc32(bytes) {
+    let crc = 0xffffffff;
+    for (let i = 0; i < bytes.length; i++) {
+      crc = CRC_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  }
+
+  function encodeUtf8(text) {
+    if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(text);
+    return Uint8Array.from(Buffer.from(text, "utf8"));
+  }
+
+  /* ------------------------------------------------------------- Helfer */
+
+  function str(value) {
+    return value === undefined || value === null ? "" : String(value);
+  }
+
+  function omit(object, keys) {
+    const result = {};
+    for (const [key, value] of Object.entries(object || {})) {
+      if (!keys.includes(key)) result[key] = value;
+    }
+    return result;
+  }
+
+  return {
+    CARD_LOGO_DIR,
+    toModel,
+    emptyModel,
+    toYaml,
+    validate,
+    createZip,
+    slugify,
+    isImagePath
+  };
+});

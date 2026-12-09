@@ -1,0 +1,151 @@
+<!doctype html>
+<!--
+  SPDX-FileCopyrightText: 2026 Michael Resch
+  SPDX-License-Identifier: EUPL-1.2
+-->
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="description" content="Konfiguration der LADEGAMS bearbeiten" />
+  <title>LADEGAMS – Konfiguration</title>
+
+  <meta name="theme-color" content="#fff3e6" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#474b59" media="(prefers-color-scheme: dark)" />
+
+  <link rel="icon" href="images/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="js-yaml/js-yaml.min.js"></script>
+  <script src="editor-lib.js"></script>
+</head>
+
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <img class="brand-logo" src="images/logo.svg" alt="LADEGAMS Logo">
+        <div class="brand-text">
+          <p class="subtitle">Konfiguration bearbeiten</p>
+          <h1>custom_data.yaml</h1>
+        </div>
+      </div>
+      <a href="index.html" class="info-link" aria-label="Zur App">↩️</a>
+    </div>
+  </header>
+
+  <main class="app app--editor">
+    <section class="ed-panel">
+      <h2 class="ed-h2">Datei</h2>
+      <p class="ed-hint">
+        Die eigene <code>custom_data.yaml</code> öffnen, hier bearbeiten und anschließend
+        wieder auf den Webserver legen. Es wird nichts hochgeladen: alles passiert im
+        Browser.
+      </p>
+
+      <div class="ed-row ed-row--wrap">
+        <label class="ed-button">
+          <input type="file" id="fileInput" accept=".yaml,.yml,text/yaml,text/plain" hidden>
+          Datei öffnen …
+        </label>
+        <button type="button" id="exampleButton" class="ed-button">Vom Server laden</button>
+        <button type="button" id="newButton" class="ed-button ed-button--ghost">Leer beginnen</button>
+        <span id="fileInfo" class="ed-fileinfo"></span>
+      </div>
+      <p class="ed-hint ed-hint--small">
+        Tipp: Die Datei kann auch einfach auf diese Seite gezogen werden.
+      </p>
+    </section>
+
+    <div id="issues" class="ed-issues hidden"></div>
+
+    <section class="ed-panel">
+      <h2 class="ed-h2">Allgemein</h2>
+      <div class="ed-grid">
+        <label class="ed-field">
+          <span>Seitentitel</span>
+          <input type="text" data-bind="meta.page_title" />
+        </label>
+        <label class="ed-field">
+          <span>Einleitung (unter dem Logo)</span>
+          <input type="text" data-bind="meta.intro_text" />
+        </label>
+      </div>
+      <label class="ed-field">
+        <span>Text der Info-Seite (eine Zeile je Absatz)</span>
+        <textarea rows="6" data-bind="meta.info_page_text"></textarea>
+      </label>
+      <div class="ed-grid">
+        <label class="ed-field">
+          <span>Datenschutz-Link (optional)</span>
+          <input type="url" placeholder="https://…" data-bind="meta.datenschutz_url" />
+        </label>
+        <label class="ed-field">
+          <span>Impressum-Link (optional)</span>
+          <input type="url" placeholder="https://…" data-bind="meta.impressum_url" />
+        </label>
+      </div>
+    </section>
+
+    <section class="ed-panel">
+      <div class="ed-head">
+        <h2 class="ed-h2">Ladekarten</h2>
+        <button type="button" class="ed-button ed-button--small" data-action="add-card">
+          + Karte
+        </button>
+      </div>
+      <p class="ed-hint">
+        Die Karten, die im Unternehmen genutzt werden. Sie werden unten den Ladestationen
+        zugeordnet.
+      </p>
+      <div id="cardsList" class="ed-list"></div>
+    </section>
+
+    <section class="ed-panel">
+      <div class="ed-head">
+        <h2 class="ed-h2">Ladestationen</h2>
+        <button type="button" class="ed-button ed-button--small" data-action="add-operator">
+          + Ladestation
+        </button>
+      </div>
+      <p class="ed-hint">
+        Die Reihenfolge hier ist die Reihenfolge in der Auswahlliste der App.
+      </p>
+      <div id="operatorsList" class="ed-list"></div>
+    </section>
+
+    <section class="ed-panel">
+      <div class="ed-head">
+        <h2 class="ed-h2">Vorschau</h2>
+        <select id="previewSelect" class="ed-select"></select>
+      </div>
+      <div id="previewBox" class="ed-preview"></div>
+    </section>
+
+    <section class="ed-panel">
+      <div class="ed-head">
+        <h2 class="ed-h2">Speichern</h2>
+        <button type="button" id="logoCheckButton" class="ed-button ed-button--ghost ed-button--small">
+          Logos prüfen
+        </button>
+      </div>
+      <p class="ed-hint" id="saveHint">
+        Ohne hochgeladene Logos entsteht nur die YAML-Datei. Mit Logos entsteht ein ZIP,
+        das <code>custom_data.yaml</code> und <code>custom_images/</code> zusammen enthält.
+      </p>
+      <div class="ed-row ed-row--wrap">
+        <button type="button" id="downloadZip" class="ed-button ed-button--primary">
+          ZIP herunterladen
+        </button>
+        <button type="button" id="downloadYaml" class="ed-button">Nur YAML herunterladen</button>
+        <button type="button" id="toggleYaml" class="ed-button ed-button--ghost">
+          YAML anzeigen
+        </button>
+      </div>
+      <pre id="yamlOutput" class="ed-yaml hidden"></pre>
+    </section>
+  </main>
+
+  <script src="editor.js"></script>
+</body>
+</html>
