@@ -445,6 +445,11 @@ select option{
   font-weight: 700;
 }
 
+.info-brand a.info-editor-link{
+  font-weight: 400;
+  opacity: .85;
+}
+
 .version-text{
   display: inline-flex;
   align-items: center;

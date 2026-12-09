@@ -68,9 +68,10 @@ python3 -m http.server 8000 --directory app
   (`&bmw` / `*bmw`), logo paths are case-exact, and the operator field is `operator_info`
   (underscore), as read by `app.js`.
 - The editor is a maintenance tool, not part of the app: keep `editor.*` out of
-  `PRECACHE_URLS`, out of the app UI and `noindex`. Its YAML output must stay
-  round-trip-stable — `scripts/check.js` parses `custom_data.yaml` through
-  `editor-lib.js` and compares the result; keep that green when changing the emitter.
+  `PRECACHE_URLS` and `noindex`; the only entry point is the "Konfiguration" link in the
+  info footer. Its YAML output must stay round-trip-stable — `scripts/check.js` parses
+  `custom_data.yaml` through `editor-lib.js` and compares the result; keep that green when
+  changing the emitter.
 - Logo handling in the editor: uploaded files are kept in memory, referenced as
   `./custom_images/<name>` and exported together with the YAML as a store-only ZIP
   (`editor-lib.js`, no dependency).

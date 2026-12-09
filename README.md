@@ -94,11 +94,11 @@ Die Felder im Einzelnen stehen als Kommentar in der Datei selbst.
 
 ### Konfiguration bearbeiten (Editor)
 
-Wer die Datei nicht von Hand schreiben will: `editor.html` im Browser öffnen, also
-`https://<server>/editor.html`. Der Editor liest die vorhandene `custom_data.yaml` (oder das
-Beispiel), bietet Formulare für Allgemein, Ladekarten und Ladestationen, prüft Pflichtfelder
-und doppelte IDs und zeigt eine Vorschau der Karten. Alles läuft im Browser – der Editor
-ändert nichts auf dem Server.
+Wer die Datei nicht von Hand schreiben will: auf der Info-Seite unten auf „Konfiguration“
+tippen oder direkt `https://<server>/editor.html` öffnen. Der Editor liest die vorhandene
+`custom_data.yaml` (oder das Beispiel), bietet Formulare für Allgemein, Ladekarten und
+Ladestationen, prüft Pflichtfelder und doppelte IDs und zeigt eine Vorschau der Karten.
+Alles läuft im Browser – der Editor ändert nichts auf dem Server.
 
 ![Editor mit Formularen für Allgemein und Ladekarten](docs/screenshots/editor.png)
 
