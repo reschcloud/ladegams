@@ -105,6 +105,11 @@ Alles läuft im Browser – der Editor ändert nichts auf dem Server.
 
 ![Editor mit Formularen für Allgemein und Ladekarten](docs/screenshots/editor.png)
 
+- **Karten tauschen:** „⇄ Empfohlene und alternative Karte tauschen“ dreht je Ladestation
+  beide Zuordnungen samt Preis und Hinweis.
+- **Mehrzeilig:** Betreiber-Info und die Hinweise der Karten sind Textfelder mit
+  Zeilenumbrüchen; sie landen als Blocktext in der YAML und erscheinen in der App wie
+  gepflegt.
 - **Logos:** Über „Logo-Datei …“ lässt sich je Karte und Ladestation ein Bild auswählen. Der
   Editor legt es unter `custom_images/` ab und trägt den Pfad ein. „Logos prüfen“ meldet,
   welche Pfade auf dem Server fehlen.

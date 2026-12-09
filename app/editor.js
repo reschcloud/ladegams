@@ -233,11 +233,18 @@
           </label>
           <label class="ed-field">
             <span>Betreiber-Info (erscheint als Hinweis)</span>
-            <input type="text" data-bind="operators.${index}.operator_info"
-                   value="${esc(op.operator_info)}">
+            <textarea rows="3" data-bind="operators.${index}.operator_info"
+                      placeholder="Zeilenumbrüche sind möglich">${esc(op.operator_info)}</textarea>
           </label>
         </div>
         ${logoRow("operators", index, op.logo)}
+
+        <div class="ed-row ed-row--wrap ed-swap">
+          <button type="button" class="ed-button ed-button--small ed-button--ghost"
+                  data-action="op-swap" data-index="${index}">
+            ⇄ Empfohlene und alternative Karte tauschen
+          </button>
+        </div>
 
         <fieldset class="ed-slot">
           <legend>Empfohlene Karte</legend>
@@ -255,8 +262,9 @@
             </label>
             <label class="ed-field">
               <span>Hinweis</span>
-              <input type="text" data-bind="operators.${index}.preferred.info"
-                     value="${esc(op.preferred.info)}">
+              <textarea rows="2" data-bind="operators.${index}.preferred.info">${esc(
+                op.preferred.info
+              )}</textarea>
             </label>
           </div>
         </fieldset>
@@ -277,8 +285,9 @@
             </label>
             <label class="ed-field">
               <span>Hinweis</span>
-              <input type="text" data-bind="operators.${index}.fallback.info"
-                     value="${esc(op.fallback.info)}">
+              <textarea rows="2" data-bind="operators.${index}.fallback.info">${esc(
+                op.fallback.info
+              )}</textarea>
             </label>
           </div>
         </fieldset>
@@ -561,6 +570,17 @@
       renderOperators();
       renderPreviewSelect();
       renderPreview();
+      return;
+    } else if (action === "op-swap") {
+      const op = model.operators[index];
+      const preferred = op.preferred;
+      op.preferred = op.fallback;
+      op.fallback = preferred;
+      renderOperators();
+      renderPreview();
+      renderYaml();
+      renderIssues();
+      updateButtons();
       return;
     } else if (action === "op-up") move(model.operators, index, index - 1);
     else if (action === "op-down") move(model.operators, index, index + 1);

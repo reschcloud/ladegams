@@ -811,6 +811,10 @@ code{color:var(--accent)}
   min-height: 96px;
 }
 
+.ed-slot .ed-field textarea{
+  min-height: 64px;
+}
+
 .ed-select{
   max-width: 260px;
 }
@@ -894,6 +898,10 @@ code{color:var(--accent)}
 }
 
 .ed-item-actions button:hover{ background: rgba(110,168,254,.14); }
+
+.ed-swap{
+  margin: 0 0 10px;
+}
 
 .ed-slot{
   margin: 0 0 10px;
