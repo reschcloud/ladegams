@@ -27,7 +27,7 @@
  * erhöhen (z. B. "v1" -> "v2"). Damit wird der alte Cache verworfen.
  */
 
-const CACHE_VERSION = "2.5.0";
+const CACHE_VERSION = "2.5.1";
 const PRECACHE = `ladegams-precache-${CACHE_VERSION}`;
 const RUNTIME = `ladegams-runtime-${CACHE_VERSION}`;
 
