@@ -257,8 +257,8 @@
             </label>
             <label class="ed-field">
               <span>Preis</span>
-              <input type="text" data-bind="operators.${index}.preferred.price"
-                     value="${esc(op.preferred.price)}" placeholder="0,45 €/kWh">
+              <textarea rows="2" data-bind="operators.${index}.preferred.price"
+                        placeholder="0,45 €/kWh">${esc(op.preferred.price)}</textarea>
             </label>
             <label class="ed-field">
               <span>Hinweis</span>
@@ -280,8 +280,9 @@
             </label>
             <label class="ed-field">
               <span>Preis</span>
-              <input type="text" data-bind="operators.${index}.fallback.price"
-                     value="${esc(op.fallback.price)}">
+              <textarea rows="2" data-bind="operators.${index}.fallback.price">${esc(
+                op.fallback.price
+              )}</textarea>
             </label>
             <label class="ed-field">
               <span>Hinweis</span>
