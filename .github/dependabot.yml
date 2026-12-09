@@ -1,16 +1,11 @@
+# Weekly updates for the only dependency of this repository: GitHub Actions.
+# The app itself has no build step and no package manager.
 version: 2
-
 updates:
   - package-ecosystem: "github-actions"
     directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-    commit-message:
-      prefix: "ci"
-      include: "scope"
+    schedule: { interval: "weekly", day: "monday" }
     groups:
-      github-actions:
-        patterns:
-          - "*"
+      actions:
+        patterns: ["*"]
     open-pull-requests-limit: 5

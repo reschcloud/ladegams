@@ -1,11 +1,12 @@
 <!doctype html>
 <!--
-  Copyright (C) 2025 Michael Resch
-  Licensed under the EUPL-1.2 (SPDX-License-Identifier: EUPL-1.2)
+  SPDX-FileCopyrightText: 2025 Michael Resch
+  SPDX-License-Identifier: EUPL-1.2
 -->
 <html lang="de">
 <head>
-  <base href="https://ladegams.example/"> <!-- AUF EIGENE BASE URL ANPASSEN -->
+  <!-- Alle Pfade sind relativ: die App läuft in jedem Verzeichnis und auf jeder Domain,
+       ohne dass hier eine URL eingetragen werden muss. -->
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="description"
@@ -55,6 +56,7 @@
   <!-- ===== Styles & JS ===== -->
   <link rel="stylesheet" href="style.css" />
   <script src="js-yaml/js-yaml.min.js"></script>
+  <script src="sw-register.js" defer></script>
 </head>
 
 <body>

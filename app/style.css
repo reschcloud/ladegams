@@ -1,6 +1,6 @@
 /*
- * Copyright (C) 2025 Michael Resch
- * Licensed under the EUPL-1.2 (SPDX-License-Identifier: EUPL-1.2)
+ * SPDX-FileCopyrightText: 2025 Michael Resch
+ * SPDX-License-Identifier: EUPL-1.2
  */
 
 :root{
@@ -439,6 +439,74 @@ select option{
 
 .info-footer-row:last-child a{
   font-weight: 700;
+}
+
+.info-brand a{
+  font-weight: 700;
+}
+
+.version-text{
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.update-dot{
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.update-hint{
+  flex-direction: column;
+  gap: 2px;
+  text-align: center;
+  position: relative;
+}
+
+.update-hint a{
+  color: var(--text);
+  font-weight: 600;
+}
+
+.update-command{
+  font-size: 12px;
+  color: var(--muted);
+  word-break: break-word;
+}
+
+.update-command code{
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.update-dismiss{
+  position: absolute;
+  top: -6px;
+  right: 0;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.update-toggle{
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.app--info{
+  padding-bottom: calc(210px + env(safe-area-inset-bottom));
 }
 
 .info-sep{

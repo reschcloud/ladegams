@@ -1,6 +1,6 @@
 /*
- * Copyright (C) 2025 Michael Resch
- * Licensed under the EUPL-1.2 (SPDX-License-Identifier: EUPL-1.2)
+ * SPDX-FileCopyrightText: 2025 Michael Resch
+ * SPDX-License-Identifier: EUPL-1.2
  */
 
 function renderParagraphs(containerEl, text) {
@@ -89,10 +89,86 @@ async function loadInfoFromYaml() {
   } catch (e) {
     console.warn(e);
     elErrorText.textContent =
-      "Die Datei „custom_data.yaml“ konnte nicht geladen werden. Bitte prüfen, ob sie im gleichen Verzeichnis liegt und vom Webserver ausgeliefert wird.";
+      navigator.onLine === false
+        ? "Die App ist offline und es sind noch keine Daten gespeichert. Bitte stelle eine Internetverbindung her und lade die Seite erneut."
+        : "Die Datei „custom_data.yaml“ konnte nicht geladen werden. Bitte prüfen, ob sie im gleichen Verzeichnis liegt und vom Webserver ausgeliefert wird.";
     elErrorState.classList.remove("hidden");
-    if (elFooter) elFooter.classList.add("hidden");
   }
 }
 
+// Installierte Version anzeigen (immer sichtbar, unabhängig von der Konfiguration).
+function showVersion() {
+  const el = document.getElementById("appVersion");
+  if (!el) return;
+
+  el.textContent =
+    typeof APP_VERSION === "string" && APP_VERSION.trim() !== ""
+      ? APP_VERSION
+      : "Entwicklungsstand";
+}
+
+// Update-Hinweis und Abschalter (reschcloud-Standard, Abschnitt 4).
+function setUpUpdateCheck() {
+  const hint = document.getElementById("updateHint");
+  const link = document.getElementById("updateLink");
+  const dot = document.getElementById("updateDot");
+  const dismiss = document.getElementById("updateDismiss");
+  const toggle = document.getElementById("updateCheckToggle");
+  const versionLabel = document.getElementById("updateVersion");
+
+  if (
+    !hint ||
+    !link ||
+    !dot ||
+    !dismiss ||
+    !toggle ||
+    typeof UpdateCheck === "undefined" ||
+    typeof APP_VERSION !== "string"
+  ) {
+    return;
+  }
+
+  let pending = null;
+
+  const hideHint = () => {
+    hint.classList.add("hidden");
+    dot.classList.add("hidden");
+  };
+
+  const showHint = (update) => {
+    pending = update;
+    link.textContent = `Version ${update.version} ist verfügbar`;
+    link.href = update.url || "#";
+    if (versionLabel) versionLabel.textContent = update.version;
+    hint.classList.remove("hidden");
+    dot.classList.remove("hidden");
+  };
+
+  toggle.checked = UpdateCheck.isEnabled();
+  toggle.addEventListener("change", async () => {
+    UpdateCheck.setEnabled(toggle.checked);
+    if (!toggle.checked) {
+      hideHint();
+      return;
+    }
+
+    const update = await UpdateCheck.check(APP_VERSION, { force: true });
+    if (update) showHint(update);
+    else hideHint();
+  });
+
+  dismiss.addEventListener("click", () => {
+    if (pending) UpdateCheck.dismiss(pending.version);
+    hideHint();
+  });
+
+  UpdateCheck.check(APP_VERSION)
+    .then((update) => {
+      if (update) showHint(update);
+    })
+    .catch(() => {});
+}
+
+showVersion();
+setUpUpdateCheck();
 loadInfoFromYaml();

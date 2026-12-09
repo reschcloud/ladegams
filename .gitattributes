@@ -1,0 +1,8 @@
+# Normalise line endings in the repository; the working tree may use CRLF.
+* text=auto eol=lf
+
+# Vendored and binary files stay byte-exact.
+app/js-yaml/js-yaml.min.js -text
+app/fonts/suse/*.ttf -text
+app/**/*.png -text
+app/custom_images/*.png -text

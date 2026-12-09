@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+#
+# Licensing of files that cannot carry an SPDX header, and of shipped third-party files.
+# Checked by `reuse lint` in CI. Overview for people: THIRD_PARTY_NOTICES.md.
+version = 1
+
+# Own files without comment syntax: documentation, configuration, data, images
+[[annotations]]
+path = [
+  "**/*.md", "**/*.yml", "**/*.json", "**/*.webmanifest",
+  "**/*.svg", "**/*.png", "**/*.webp",
+  "app/custom_data.yaml",
+  ".gitignore", ".gitattributes", ".editorconfig", "LICENSE",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Michael Resch"
+SPDX-License-Identifier = "EUPL-1.2"
+
+# js-yaml, bundled so that the app runs without a build step
+[[annotations]]
+path = ["app/js-yaml/js-yaml.min.js", "app/js-yaml/LICENSE"]
+precedence = "override"
+SPDX-FileCopyrightText = "2011-2015 Vitaly Puzrin"
+SPDX-License-Identifier = "MIT"
+
+# SUSE font, shipped with the app
+[[annotations]]
+path = ["app/fonts/suse/*.ttf", "app/fonts/suse/OFL.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "2025 The SUSE Project Authors"
+SPDX-License-Identifier = "OFL-1.1"
+
+# Brand and operator logos: property of their owners, not covered by the EUPL
+[[annotations]]
+path = "app/custom_images/**"
+precedence = "override"
+SPDX-FileCopyrightText = "The respective rights holders (brand and operator logos)"
+SPDX-License-Identifier = "LicenseRef-ThirdParty-Logos"

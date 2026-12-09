@@ -1,6 +1,6 @@
 /*
- * Copyright (C) 2025 Michael Resch
- * Licensed under the EUPL-1.2 (SPDX-License-Identifier: EUPL-1.2)
+ * SPDX-FileCopyrightText: 2025 Michael Resch
+ * SPDX-License-Identifier: EUPL-1.2
  */
 
 let DATA = null;
@@ -38,7 +38,7 @@ function renderCard(card, priceText = "", infoText = "") {
   const logo = escapeHtml(card.logo || "");
 
   const logoImg = logo
-    ? `<img class="logo" src="${logo}" alt="${name} Logo" loading="lazy">`
+    ? `<img class="logo" src="${logo}" alt="${name} Logo">`
     : `<div class="logo" aria-hidden="true"></div>`;
 
   let priceHtml = "";
@@ -158,6 +158,37 @@ function onSelectChange() {
 }
 
 
+// Meldet dem Service Worker alle verwendeten Logo-Pfade, damit die Bilder
+// nach dem ersten Online-Laden auch offline verfügbar sind.
+function warmOfflineCache(data) {
+  if (!("serviceWorker" in navigator)) return;
+
+  const urls = new Set();
+  const add = (value) => {
+    if (typeof value !== "string" || value.trim() === "") return;
+    try {
+      urls.add(new URL(value, document.baseURI).href);
+    } catch (err) {
+      /* ungültige URL ignorieren */
+    }
+  };
+
+  for (const op of data?.operators || []) {
+    add(op.logo);
+    add(op.preferred_card?.logo);
+    add(op.fallback_card?.logo);
+  }
+
+  if (!urls.size) return;
+
+  navigator.serviceWorker.ready
+    .then((registration) => {
+      const worker = registration.active || navigator.serviceWorker.controller;
+      if (worker) worker.postMessage({ type: "cache-urls", urls: [...urls] });
+    })
+    .catch(() => {});
+}
+
 async function loadYaml() {
   try {
     // Fehler-Cards ausblenden, echte Cards zeigen
@@ -169,6 +200,7 @@ async function loadYaml() {
 
     const yamlText = await res.text();
     DATA = jsyaml.load(yamlText);
+    warmOfflineCache(DATA);
 
     // Meta
     const meta = DATA?.meta || {};
@@ -202,8 +234,11 @@ async function loadYaml() {
     // YAML nicht ladbar: Error-Karte zeigen, Rest verstecken
     elCardsSection.classList.add("hidden");
     elErrorText.textContent =
-      "Die Datei 'custom_data.yaml' konnte nicht vom Webserver geladen werden. " +
-      "Bitte prüfen, ob sie im gleichen Verzeichnis liegt und per Webserver ausgeliefert wird.";
+      navigator.onLine === false
+        ? "Die App ist offline und es sind noch keine Daten gespeichert. " +
+          "Bitte stelle eine Internetverbindung her und lade die Seite erneut."
+        : "Die Datei 'custom_data.yaml' konnte nicht vom Webserver geladen werden. " +
+          "Bitte prüfen, ob sie im gleichen Verzeichnis liegt und per Webserver ausgeliefert wird.";
     elErrorState.classList.remove("hidden");
 
   }

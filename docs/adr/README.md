@@ -1,0 +1,17 @@
+# Architecture Decision Records
+
+Decisions with their reasons – one file per decision. What the app does is in
+[README.md](../../README.md); here stands *why*.
+
+New decision: copy [template.md](template.md), take the next number, add it to the table.
+Accepted ADRs are not rewritten – a changed decision gets a new ADR and the old one gets
+`Status: superseded by NNNN`.
+
+| No. | Decision | Status | Date |
+|---|---|---|---|
+| [0001](0001-record-architecture-decisions.md) | Record architecture decisions as ADRs | accepted | 2026-12-09 |
+| [0002](0002-license-eupl-1-2.md) | License the app under the EUPL-1.2 | accepted | 2026-12-09 |
+| [0003](0003-install-and-update.md) | Install and update by unpacking a release ZIP into the web root | accepted | 2026-12-09 |
+| [0004](0004-update-check.md) | Check for new releases in the browser and show them in the info footer | accepted | 2026-12-09 |
+| [0005](0005-design-principles.md) | Follow the shared design principles, with deviations | accepted | 2026-12-09 |
+| [0006](0006-reschcloud-standard.md) | Follow the reschcloud project standard 1.0, with recorded deviations | accepted | 2026-12-09 |

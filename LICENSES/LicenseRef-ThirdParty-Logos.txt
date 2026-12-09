@@ -1,0 +1,11 @@
+Die Dateien in `app/custom_images/` sind Marken- und Betreiberlogos. Sie sind Eigentum der
+jeweiligen Rechteinhaber und stehen nicht unter der EUPL-1.2 oder einer anderen hier
+genannten Lizenz. Sie werden unverändert mitgeliefert und dienen ausschließlich der
+Kennzeichnung der entsprechenden Ladekarten und Ladestationen.
+
+Wer die App mit eigenen Logos betreibt, muss selbst für die nötigen Rechte sorgen.
+
+The files in `app/custom_images/` are brand and operator logos. They are the property of
+their respective owners and are not licensed under the EUPL-1.2 or any other license named
+here. They are shipped unmodified and serve only to identify the corresponding charging
+cards and charging stations.

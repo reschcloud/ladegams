@@ -1,11 +1,12 @@
 <!doctype html>
 <!--
-  Copyright (C) 2025 Michael Resch
-  Licensed under the EUPL-1.2 (SPDX-License-Identifier: EUPL-1.2)
+  SPDX-FileCopyrightText: 2025 Michael Resch
+  SPDX-License-Identifier: EUPL-1.2
 -->
 <html lang="de">
 <head>
-  <base href="https://ladegams.example/"> <!-- AUF EIGENE BASE URL ANPASSEN -->
+  <!-- Alle Pfade sind relativ: die App läuft in jedem Verzeichnis und auf jeder Domain,
+       ohne dass hier eine URL eingetragen werden muss. -->
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="description"
@@ -55,6 +56,7 @@
   <!-- ===== Styles & JS ===== -->
   <link rel="stylesheet" href="style.css" />
   <script src="js-yaml/js-yaml.min.js"></script>
+  <script src="sw-register.js" defer></script>
 </head>
 
 <body>
@@ -75,7 +77,7 @@
     </div>
   </header>
 
-  <main class="app">
+  <main class="app app--info">
     <section class="info-page">
       <h2 class="info-fixed-title">Info</h2>
 
@@ -113,7 +115,7 @@
     </div>
 
     <!-- Zeile 2: fixer Link -->
-    <div class="info-footer-row">
+    <div class="info-footer-row info-brand">
       <a class="text-link"
          href="https://ladegams.app"
          target="_blank"
@@ -122,9 +124,42 @@
       </a>
     </div>
 
+    <!-- Zeile 3: installierte Version und Update-Hinweis -->
+    <div class="info-footer-row">
+      <span class="version-text">
+        <span id="updateDot" class="update-dot hidden" aria-hidden="true"></span>
+        LADEGAMS <span id="appVersion">–</span>
+      </span>
+    </div>
+
+    <div id="updateHint" class="info-footer-row update-hint hidden">
+      <a id="updateLink"
+         class="text-link"
+         href="#"
+         target="_blank"
+         rel="noopener"></a>
+      <span class="update-command">
+        Aktualisieren: <code>app/</code> aus dem Release
+        <span id="updateVersion">–</span> ersetzen
+      </span>
+      <button id="updateDismiss"
+              class="update-dismiss"
+              type="button"
+              aria-label="Hinweis ausblenden">×</button>
+    </div>
+
+    <div class="info-footer-row">
+      <label class="update-toggle">
+        <input type="checkbox" id="updateCheckToggle" />
+        Nach Updates suchen
+      </label>
+    </div>
+
   </div>
 </footer>
 
+  <script src="version.js"></script>
+  <script src="update-check.js"></script>
   <script src="info.js"></script>
 </body>
 </html>

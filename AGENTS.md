@@ -1,7 +1,122 @@
-# LADEGAMS
+# AGENTS.md
 
-- Deploy the contents of `app/` directly to a static web server. There is no dependency install, build, or automated test suite; both pages use the bundled `app/js-yaml/js-yaml.min.js`.
-- For local smoke tests, serve a scratch copy of `app/` with `python3 -m http.server 8000 --directory /path/to/copied-app`. Set `<base href="http://localhost:8000/">` in **both** `index.html` and `info.html` in that copy. `file://` is not a valid test: both pages fetch `custom_data.yaml` over HTTP in normal use, and the checked-in base points to `ladegams.example`.
-- `index.html`/`app.js` populate the station picker in YAML order and select the first operator on load. Smoke-test switching operators and both recommendation cards, then open `info.html`/`info.js` to check the shared `meta` fields and optional privacy/imprint links.
-- `app/custom_data.yaml` is both the shipped example and the live configuration format. Use string operator IDs (the picker compares them strictly), YAML aliases to pass card objects from `cards` into `preferred_card` / `fallback_card`, and case-exact logo paths. Use `operator_info` (underscore), as read by `app.js`.
-- Preserve the deployed `custom_data.yaml` and `custom_images/` during upgrades. For subdirectory installs, use a trailing slash in both HTML base URLs and adjust `manifest.webmanifest`'s `start_url` and root-relative icon URLs; the HTML base does not fix those manifest paths.
+Instructions for coding agents working on LADEGAMS. This file is the single source of
+truth; `CLAUDE.md` only points here. Keep it current: when a command, an invariant or a
+convention changes, change it here in the same commit.
+
+Follows the reschcloud project standard 1.0
+(<https://github.com/reschcloud/project-template/blob/main/STANDARD.md>), with the
+deviations in [ADR 0006](docs/adr/0006-reschcloud-standard.md).
+
+## Overview
+
+LADEGAMS tells the drivers of a company fleet which of their charging cards to use at a
+given charging station. Self-hosted, one operator per installation, a handful of users per
+company, no accounts and no server-side code.
+
+Stack: static HTML, CSS and JavaScript; `custom_data.yaml` is parsed in the browser by the
+bundled js-yaml 4.1.1; the SUSE font is shipped; a service worker makes the app work
+offline. Deploy by copying `app/` to a web root – there is no build step, no dependency
+install and no test framework.
+
+## Commands
+
+```sh
+# verify: run before finishing a change
+node scripts/check.js
+
+# run locally (all paths are relative, no edits needed)
+python3 -m http.server 8000 --directory app
+
+# release (see "Release")
+./scripts/release.sh X.Y.Z
+
+# GitHub settings: Dependabot alerts and security updates must be on (--check to verify)
+./scripts/github-settings.sh
+```
+
+## Architecture
+
+- `app/index.html`, `app/app.js` – main page: station picker (YAML order, first operator
+  selected), two recommendation cards, operator header.
+- `app/info.html`, `app/info.js` – info page from `meta`: title, intro, paragraphs, optional
+  privacy/imprint links, installed version and update hint.
+- `app/style.css` – all styles, custom properties on `:root`, light/dark via
+  `prefers-color-scheme`.
+- `app/custom_data.yaml` – the whole configuration; `app/custom_images/` – the logos it
+  refers to.
+- `app/sw.js`, `app/sw-register.js` – offline cache: precache of the app shell, network-first
+  for pages and the YAML, stale-while-revalidate for everything else.
+- `app/version.js`, `app/update-check.js` – installed version and the daily release check.
+- `scripts/` – `check.js` (verification), `release.sh`, `github-settings.sh`.
+
+## Invariants and pitfalls
+
+- **No `<base>` element in the HTML pages.** All paths are relative; a wrong base URL
+  silently breaks every asset (stylesheet, scripts, images, YAML) while the HTML itself still
+  renders.
+- **The service worker must fail open.** When the cache API is unavailable (private mode) or
+  a handler throws, the request goes to the network. It must never turn a working request
+  into a network error. `CACHE_VERSION` in `app/sw.js` equals the release version and is set
+  by `scripts/release.sh`; add every new shell file to `PRECACHE_URLS`.
+- `custom_data.yaml` is both the shipped example and the live configuration format. Operator
+  IDs are strings (the picker compares them strictly), cards are passed by YAML alias
+  (`&bmw` / `*bmw`), logo paths are case-exact, and the operator field is `operator_info`
+  (underscore), as read by `app.js`.
+- Preserve the deployed `custom_data.yaml` and `custom_images/` during upgrades – they are
+  the operator's data, not the project's.
+- The browser loads nothing from third parties. The only outgoing request is the update check
+  against `api.github.com`; it stays off-switchable and must not gain a payload.
+- Never commit secrets or real personal data. Operator configurations live in the deployed
+  `custom_data.yaml`, not in the repository.
+
+## Tests
+
+There is no test framework. `node scripts/check.js` is the whole verification: JavaScript
+syntax, the manifest, `custom_data.yaml` structure, unique operator IDs and the existence of
+every referenced logo (case-sensitive). CI runs it together with `reuse lint`, `shellcheck`
+and a gitleaks scan.
+
+Smoke test in a browser: serve a scratch copy of `app/`, check both recommendation cards and
+switching operators, open `info.html` for the `meta` fields and the version, then stop the
+server and reload to confirm the offline cache. `file://` is not a valid test: both pages
+fetch `custom_data.yaml` over HTTP.
+
+## Release
+
+- Versions `MAJOR.MINOR.PATCH`: PATCH = fixes only, MINOR = new features (update without
+  manual steps), MAJOR = something must be done by hand during the update.
+- Write `docs/release-notes/vX.Y.Z.md` first (German, from the user's point of view; sections
+  `## Neu`, `## Geändert`, `## Behoben` as needed; always `## Beim Update beachten`,
+  "Nichts." if nothing), then run `./scripts/release.sh X.Y.Z`. It sets `APP_VERSION` in
+  `app/version.js` and `CACHE_VERSION` in `app/sw.js`, commits, creates an annotated tag and
+  pushes.
+- The tag starts `.github/workflows/release.yml`: checks → `dist/ladegams.zip` → GitHub
+  release with the notes. The release comes last, because the app's update check trusts
+  `releases/latest`.
+- Changes an operator must act on go into the upgrade notes.
+
+## Architecture decisions
+
+ADRs live in [docs/adr/](docs/adr/README.md), template `docs/adr/template.md`.
+
+- Write an ADR when there were real alternatives or the reason is not obvious from the code.
+  Add it to the index in the same commit.
+- Accepted ADRs are not rewritten. A changed decision gets a new ADR; the old one gets
+  `Status: superseded by NNNN`.
+- Read the ADRs that touch an area before changing it.
+
+## Conventions
+
+- Language: `AGENTS.md`, ADRs, workflows, `scripts/` and commit messages in English; code
+  comments, README, release notes and the UI in German (ADR 0006).
+<!-- REUSE-IgnoreStart -->
+- Every new source file starts with `SPDX-FileCopyrightText: <year> Michael Resch` and
+  `SPDX-License-Identifier: EUPL-1.2`. Documentation (`*.md`), images and YAML are covered by
+  `REUSE.toml`.
+<!-- REUSE-IgnoreEnd -->
+- New shipped third-party code (library, font, data set) goes into `THIRD_PARTY_NOTICES.md`,
+  `REUSE.toml` and, where needed, `LICENSES/` – EUPL-compatible only.
+- UI follows the shared design principles (ADR 0005); new colors and sizes use the custom
+  properties on `:root` and get a value for both themes.
+- Do not change behavior described in an accepted ADR without writing a new ADR.
