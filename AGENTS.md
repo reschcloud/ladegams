@@ -70,6 +70,9 @@ python3 -m http.server 8000 --directory app
 - `operator_info` opens the `<dialog id="infoDialog">` on every selection by the user (not on
   first load) and can only be closed with "Verstanden": `cancel` (Esc) is prevented, a click
   next to the dialog does nothing. Do not add a second close path without asking.
+- Never give focus back to `#operatorSelect` after the dialog: iOS re-opens the native picker
+  whenever a focused `<select>` regains focus. `openOperatorInfo` blurs the select before
+  `showModal()`; `closeOperatorInfo` moves focus to `main` after a short delay.
 - The editor is a maintenance tool, not part of the app: keep `editor.*` out of
   `PRECACHE_URLS` and `noindex`; the only entry point is the "Konfiguration" link in the
   info footer. Its YAML output must stay round-trip-stable — `scripts/check.js` parses

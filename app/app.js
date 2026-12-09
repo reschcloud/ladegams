@@ -149,6 +149,11 @@ function openOperatorInfo(operator) {
     elInfoDialogLogo.classList.add("hidden");
   }
 
+  // iOS öffnet die Auswahlliste sonst ein zweites Mal: Beim Schließen eines
+  // <dialog> setzt der Browser den Fokus auf das zuletzt fokussierte Element
+  // zurück – ist das die <select>, poppt der native Picker wieder auf.
+  if (document.activeElement === elSelect) elSelect.blur();
+
   if (typeof elInfoDialog.showModal === "function") {
     if (!elInfoDialog.open) elInfoDialog.showModal();
   } else {
@@ -166,6 +171,18 @@ function closeOperatorInfo() {
   } else {
     elInfoDialog.removeAttribute("open");
   }
+
+  // Der Browser setzt den Fokus erst kurz nach dem Schließen zurück. Deshalb
+  // verzögert und bewusst nicht auf die <select> (iOS öffnet dann den nativen
+  // Picker erneut), sondern an den Anfang des Inhalts.
+  window.setTimeout(() => {
+    if (elInfoDialog.open) return;
+
+    if (document.activeElement === elSelect) elSelect.blur();
+
+    const main = document.querySelector("main.app");
+    if (main) main.focus({ preventScroll: true });
+  }, 150);
 }
 
 elInfoDialogOk.addEventListener("click", closeOperatorInfo);
@@ -203,7 +220,10 @@ function onSelectChange(options) {
     });
 
     // Nur bei einer Auswahl durch die Nutzerin, nicht beim ersten Laden.
-    if (announce) openOperatorInfo(op);
+    // Die kurze Zugabe lässt iOS den nativen Picker erst schließen.
+    if (announce) {
+      window.setTimeout(() => openOperatorInfo(op), 120);
+    }
   }, 140);
 }
 
