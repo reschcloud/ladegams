@@ -113,7 +113,19 @@ Wer die Datei nicht von Hand schreiben will: auf der Info-Seite unten auf „Kon
 tippen oder direkt `https://<server>/editor.html` öffnen. Der Editor liest die vorhandene
 `custom_data.yaml` (oder das Beispiel), bietet Formulare für Allgemein, Ladekarten und
 Ladestationen, prüft Pflichtfelder und doppelte IDs und zeigt eine Vorschau der Karten.
-Gespeichert wird entweder direkt auf dem Server (mit PHP, siehe unten) oder als Download.
+Was der Editor anbietet, hängt von der Betriebsart der Installation ab (oben rechts
+angezeigt):
+
+- **Manuell (YAML):** Datei öffnen oder vom Server lesen, bearbeiten, als YAML oder ZIP
+  herunterladen und per FTP auf den Server legen. Das ist der Ausgangszustand.
+- **Web-verwaltet:** anmelden, bearbeiten, direkt auf dem Server speichern, mit
+  Sicherungen. Herunterladen gibt es hier nur noch als „Als YAML exportieren“ zur
+  Sicherungskopie.
+
+Umschalten geht nur mit Zugriff auf den Server: Web-verwaltet ist eine Installation genau
+dann, wenn neben `index.html` eine Zugangsdatei `custom_editor.php` liegt (siehe unten).
+Löschen oder Umbenennen dieser Datei (z. B. in `custom_editor.php.off`) macht sie wieder
+manuell.
 
 ![Editor: links Allgemein, Ladekarten und Ladestationen, rechts Prüfung, Speichern, Herunterladen und Vorschau](docs/screenshots/editor.png)
 
@@ -137,19 +149,21 @@ Gespeichert wird entweder direkt auf dem Server (mit PHP, siehe unten) oder als 
 - **Grenzen:** Kommentare der Originaldatei gehen beim Speichern verloren, unbekannte Felder
   bleiben erhalten. Die Seite ist auf `noindex` gesetzt und nicht Teil der App.
 
-### Auf dem Server speichern
+### Auf dem Server speichern (Web-verwaltet)
 
-Läuft auf dem Webserver PHP (ab 8.1, auf üblichem Webhosting praktisch immer), erscheint im
-Editor der Bereich „Auf dem Server speichern“. Die App selbst bleibt statisch; nur
-`editor-api.php` läuft auf dem Server und schreibt ausschließlich `custom_data.yaml`,
-Logos in `custom_images/` und Sicherungen in `custom_backups/`.
+Voraussetzung ist PHP auf dem Webserver (ab 8.1, auf üblichem Webhosting praktisch immer).
+Die App selbst bleibt statisch; nur `editor-api.php` läuft auf dem Server und schreibt
+ausschließlich `custom_data.yaml`, Logos in `custom_images/` und Sicherungen in
+`custom_backups/` – und das nur, solange die Installation web-verwaltet ist.
 
-1. `https://<server>/editor.html` öffnen, im Bereich „Auf dem Server speichern“ ein Passwort
-   (mindestens 16 Zeichen) festlegen und „Zugangsdatei erzeugen“ wählen.
+1. `https://<server>/editor.html` öffnen, ganz unten „Auf Web-Verwaltung umstellen …“
+   aufklappen, ein Passwort (mindestens 16 Zeichen) festlegen und „Zugangsdatei erzeugen“
+   wählen. Damit ändert sich noch nichts.
 2. Die heruntergeladene `custom_editor.php` per FTP in denselben Ordner wie `index.html`
    legen. Sie enthält nur einen Hash des Passworts. Dass sie per FTP kommt, ist Absicht:
    So kann niemand ohne Zugriff auf den Server den Zugang einrichten.
-3. Seite neu laden, anmelden, bearbeiten, „Auf dem Server speichern“.
+3. Seite neu laden: Oben rechts steht jetzt „Web-verwaltet“. Anmelden, bearbeiten,
+   „Speichern“.
 
 - **Voraussetzungen:** HTTPS (zum Testen genügt `php -S`) und Schreibrechte des Webservers auf
   den App-Ordner und `custom_images/` – mehr nicht: Ordner außerhalb der App braucht er
@@ -169,8 +183,9 @@ Logos in `custom_images/` und Sicherungen in `custom_backups/`.
   Editor nach, wenn noch Änderungen offen sind.
 - **Gleichzeitig bearbeiten:** Hat jemand anderes inzwischen gespeichert, fragt der Editor
   nach, bevor er überschreibt.
-- **Passwort vergessen oder ändern:** Datei `custom_editor.php` löschen, Seite neu laden und
-  eine neue erzeugen. Alle Anmeldungen enden damit.
+- **Passwort vergessen oder ändern:** Datei `custom_editor.php` löschen (die Installation ist
+  dann wieder manuell), Seite neu laden und unter „Auf Web-Verwaltung umstellen …“ eine neue
+  erzeugen. Alle Anmeldungen enden damit.
 - **Nur eigene Zugangsdateien:** Eine `custom_editor.php` immer selbst im eigenen Editor
   erzeugen. Wer eine fertige Datei schickt („bitte nur hochladen“), kennt das Passwort dazu
   und könnte danach die Konfiguration ändern.
@@ -178,8 +193,9 @@ Logos in `custom_images/` und Sicherungen in `custom_backups/`.
   auch für dich; FTP und die App bleiben davon unberührt. In `custom_images/` legt der
   Server eine `.htaccess` ab, die Logos bei direktem Aufruf nur als Bild ausliefert (Apache;
   meldet der Editor danach einen Fehler 500, diese Datei per FTP löschen).
-- **Abschalten:** `custom_editor.php` löschen (oder nie anlegen) – ohne Zugangsdatei kann
-  niemand speichern, auch nicht nach einem Update. `editor-api.php` zusätzlich zu löschen
+- **Zurück zur manuellen Pflege:** `custom_editor.php` löschen oder umbenennen (oder nie
+  anlegen) – ohne Zugangsdatei kann niemand speichern, auch nicht mit einer noch offenen
+  Anmeldung und nicht nach einem Update. `editor-api.php` zusätzlich zu löschen
   geht auch, die Datei kommt aber mit jedem Update wieder.
 - **Ohne PHP** (nginx, Caddy, reiner Datei-Server) bleibt der Bereich ausgeblendet. Dort
   keine `custom_editor.php` ablegen: Ohne PHP würde sie als Text ausgeliefert.
@@ -273,7 +289,7 @@ nutzen, verändern und weitergeben; veränderte Versionen müssen wieder unter d
 einer der im Anhang der EUPL genannten kompatiblen Lizenzen) und mit Quelltext weitergegeben
 werden. Ohne jede Gewährleistung.
 
-Mitgelieferte Fremdbestandteile (js-yaml, SUSE-Font) behalten ihre Lizenzen:
+Mitgelieferte Fremdbestandteile (js-yaml, SUSE-Font, Material Design Icons) behalten ihre Lizenzen:
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Die Marken- und Betreiberlogos in
 `app/example_images/` sind Eigentum der jeweiligen Rechteinhaber und nicht von der EUPL
 abgedeckt.

@@ -101,6 +101,25 @@ body{
   flex-shrink: 0;
 }
 
+/* Logo führt zur Startseite */
+.brand-home{
+  display: block;
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+}
+
+.brand-home .brand-logo{ display: block; }
+
+/* Symbole (Material Design Icons, inline als SVG): Größe der Schrift, Farbe des Texts */
+.icon{
+  width: 1em;
+  height: 1em;
+  flex: 0 0 auto;
+  fill: currentColor;
+  vertical-align: -0.125em;
+}
+
 h1{
   margin:0;
   font-size: var(--f-large);
@@ -395,6 +414,11 @@ select option{
   color: var(--muted);
 }
 
+.info-link .icon{
+  width: 26px;
+  height: 26px;
+}
+
 .info-link:active{
   transform: scale(0.95);
 }
@@ -449,6 +473,9 @@ select option{
 
 .info-brand a{
   font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .info-brand a.info-editor-link{
@@ -506,6 +533,8 @@ select option{
   padding: 2px 6px;
   cursor: pointer;
 }
+
+.update-dismiss .icon{ display: block; }
 
 .update-toggle{
   display: inline-flex;
@@ -661,6 +690,17 @@ code{color:var(--accent)}
 .page-editor .topbar-inner{ max-width: 1320px; }
 html:has(.page-editor){ scroll-padding-top: 104px; scroll-padding-bottom: 24px; }
 
+/* Im Editor steht der Footer am Seitenende statt fest unten: Die Seite ist
+   lang, ein fester Footer würde Formular und rechte Spalte verdecken. */
+.info-footer--static{
+  position: static;
+  backdrop-filter: none;
+  padding-top: 24px;
+}
+
+.ed-button .icon{ font-size: 18px; }
+.ed-button--icon{ padding-left: 12px; }
+
 .sr-only{
   position: absolute !important;
   width: 1px;
@@ -738,6 +778,43 @@ html:has(.page-editor){ scroll-padding-top: 104px; scroll-padding-bottom: 24px; 
   gap: 4px 12px;
   min-width: 0;
 }
+
+/* ----- Betriebsart ----- */
+.ed-topbar-end{
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ed-mode{
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(110,168,254,.55);
+  font-size: var(--f-small);
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.ed-mode--web{ border-color: var(--text); }
+
+.ed-switch{ padding: 0; }
+
+.ed-switch > summary{
+  padding: 16px 20px;
+  font-size: var(--f-small);
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.ed-switch-body{
+  display: grid;
+  gap: 12px;
+  padding: 0 20px 20px;
+}
+
+.ed-switch-body .ed-hint{ margin: 0; }
 
 /* ----- Knöpfe ----- */
 .ed-button{
@@ -1002,7 +1079,8 @@ html:has(.page-editor){ scroll-padding-top: 104px; scroll-padding-bottom: 24px; 
 }
 
 .ed-item-chevron{
-  width: 14px;
+  display: inline-flex;
+  font-size: 20px;
   color: var(--muted);
 }
 
@@ -1038,8 +1116,11 @@ html:has(.page-editor){ scroll-padding-top: 104px; scroll-padding-bottom: 24px; 
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: var(--f-small);
+  font-size: 18px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .ed-item-actions button:not([disabled]):hover{ border-color: var(--text); }
@@ -1097,8 +1178,11 @@ html:has(.page-editor){ scroll-padding-top: 104px; scroll-padding-bottom: 24px; 
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: var(--f-large);
+  font-size: 22px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .ed-swap:hover{ border-color: var(--text); }

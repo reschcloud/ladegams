@@ -326,6 +326,18 @@ check('action as array leaves no PHP message in the log', ($problems = log_probl
 expect('status: not configured', 200, call(['action' => 'status']), function (array $b): bool {
     return $b['configured'] === false && $b['authenticated'] === false && $b['limits']['passwordMinChars'] === 16;
 });
+
+// Manueller Modus: ohne Zugangsdatei nimmt der Endpunkt nur status und hash an.
+expect('status reports manual mode', 200, call(['action' => 'status']), function (array $b): bool {
+    return ($b['mode'] ?? '') === 'manual';
+});
+foreach (['load' => [], 'backups' => [], 'logout' => [], 'save' => ['yaml' => "meta:\noperators:\n", 'base' => ''],
+    'logo' => ['name' => 'manual.png', 'data' => base64_encode("\x89PNG\r\n\x1a\n")]] as $manualAction => $extra) {
+    expect("$manualAction is refused in manual mode", 409, call(['action' => $manualAction] + $extra), function (array $b): bool {
+        return ($b['reason'] ?? '') === 'manual';
+    });
+}
+check('manual mode writes nothing', !file_exists($app . '/custom_data.yaml') && !file_exists($app . '/custom_images/manual.png'));
 expect('login before setup is refused', 409, call(['action' => 'login', 'password' => 'irgendwas-lang']));
 expect('short password is refused', 400, call(['action' => 'hash', 'password' => 'kurz']));
 expect('15 characters are too short', 400, call(['action' => 'hash', 'password' => str_repeat('a', 15)]));
@@ -367,7 +379,7 @@ $setup = expect('hash returns an access file', 200, call(['action' => 'hash', 'p
 file_put_contents($app . '/custom_editor.php', (string) ($setup['file'] ?? ''));
 
 expect('status: configured', 200, call(['action' => 'status']), function (array $b): bool {
-    return $b['configured'] === true && $b['authenticated'] === false && !isset($b['token']);
+    return $b['configured'] === true && $b['authenticated'] === false && !isset($b['token']) && $b['mode'] === 'web';
 });
 expect('hash after setup is refused', 409, call(['action' => 'hash', 'password' => $password]));
 
@@ -765,12 +777,29 @@ call(['action' => 'login', 'password' => 'falsch-falsch-falsch'], ['cookie' => f
 $counted = json_decode((string) file_get_contents($loginState), true);
 check('failed login is counted', ($counted['fails'] ?? 0) === 1);
 
+/* --------------------------------------- Umschalten nur über den Server */
+
+// Zugangsdatei umbenennen = zurück in den manuellen Modus, auch für eine laufende Sitzung.
+rename($app . '/custom_editor.php', $app . '/custom_editor.php.off');
+expect('renamed access file: manual mode', 200, call(['action' => 'status']), function (array $b): bool {
+    return $b['mode'] === 'manual' && $b['authenticated'] === false;
+});
+$dataBefore = (string) file_get_contents($app . '/custom_data.yaml');
+expect('save with an old session is refused in manual mode', 409, call($save('', ['force' => true]), $auth), function (array $b): bool {
+    return ($b['reason'] ?? '') === 'manual';
+});
+check('nothing written after switching to manual', file_get_contents($app . '/custom_data.yaml') === $dataBefore);
+rename($app . '/custom_editor.php.off', $app . '/custom_editor.php');
+expect('access file back: web mode', 200, call(['action' => 'status']), function (array $b): bool {
+    return $b['mode'] === 'web';
+});
+
 /* ------------------------------------------------------- Kaputte Zugangsdatei */
 
 $mark = log_mark();
 file_put_contents($app . '/custom_editor.php', "<?php\nreturn ['password_hash' => ;\n");
 expect('syntax error in the access file is reported, not a crash', 200, call(['action' => 'status']), function (array $b): bool {
-    return $b['configured'] === false && $b['configInvalid'] === true;
+    return $b['configured'] === false && $b['configInvalid'] === true && $b['mode'] === 'web';
 });
 file_put_contents($app . '/custom_editor.php', "Text davor\n" . (string) ($setup['file'] ?? ''));
 expect('output before <?php does not break the answer', 200, call(['action' => 'status']), function (array $b): bool {

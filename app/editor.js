@@ -35,6 +35,32 @@
 
   /* ------------------------------------------------------------- Helfer */
 
+  // Symbole aus Material Design Icons 7.4.47, nur die benötigten Pfade;
+  // siehe THIRD_PARTY_NOTICES.md.
+  // SPDX-SnippetBegin
+  // SPDX-SnippetCopyrightText: Pictogrammers and Google (Material Design Icons)
+  // SPDX-License-Identifier: Apache-2.0
+  const ICONS = {
+    "arrow-up": "M13,20H11V8L5.5,13.5L4.08,12.08L12,4.16L19.92,12.08L18.5,13.5L13,8V20Z",
+    "arrow-down": "M11,4H13V16L18.5,10.5L19.92,11.92L12,19.84L4.08,11.92L5.5,10.5L11,16V4Z",
+    "trash-can-outline":
+      "M9,3V4H4V6H5V19A2,2 0 0,0 7,21H17A2,2 0 0,0 19,19V6H20V4H15V3H9M7,6H17V19H7V6M9,8V17H11V8H9M13,8V17H15V8H13Z",
+    "swap-horizontal": "M21,9L17,5V8H10V10H17V13M7,11L3,15L7,19V16H14V14H7V11Z",
+    "chevron-down": "M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z",
+    "chevron-right": "M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z",
+    plus: "M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z"
+  };
+  // SPDX-SnippetEnd
+
+  function icon(name) {
+    return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${ICONS[name]}"/></svg>`;
+  }
+
+  // Feste Knöpfe in editor.html mit data-icon bekommen ihr Symbol vorangestellt.
+  for (const el of document.querySelectorAll("[data-icon]")) {
+    el.insertAdjacentHTML("afterbegin", icon(el.dataset.icon));
+  }
+
   function esc(value) {
     return String(value === undefined || value === null ? "" : value)
       .replaceAll("&", "&amp;")
@@ -291,7 +317,7 @@
             <span class="ed-item-title">${name}</span>
             <span class="ed-item-sub">${esc(subtitle)}</span>
           </span>
-          <span class="ed-item-chevron" aria-hidden="true">${open ? "▾" : "▸"}</span>
+          <span class="ed-item-chevron">${icon(open ? "chevron-down" : "chevron-right")}</span>
         </button>`
       : `<div class="ed-item-toggle ed-item-toggle--static">
           ${thumb(logo)}
@@ -302,11 +328,11 @@
         ${label}
         <div class="ed-item-actions">
           <button type="button" data-action="${kind}-up" data-index="${index}"
-                  aria-label="„${name}“ nach oben"${index === 0 ? " disabled" : ""}><span aria-hidden="true">↑</span></button>
+                  aria-label="„${name}“ nach oben"${index === 0 ? " disabled" : ""}>${icon("arrow-up")}</button>
           <button type="button" data-action="${kind}-down" data-index="${index}"
-                  aria-label="„${name}“ nach unten"${index === count - 1 ? " disabled" : ""}><span aria-hidden="true">↓</span></button>
+                  aria-label="„${name}“ nach unten"${index === count - 1 ? " disabled" : ""}>${icon("arrow-down")}</button>
           <button type="button" class="ed-remove" data-action="${kind}-remove" data-index="${index}"
-                  aria-label="„${name}“ löschen"><span aria-hidden="true">✕</span></button>
+                  aria-label="„${name}“ löschen">${icon("trash-can-outline")}</button>
         </div>
       </div>
     `;
@@ -318,7 +344,7 @@
       list.innerHTML = `
         <div class="ed-empty">
           <p>Noch keine Karte.</p>
-          <button type="button" class="ed-button ed-button--small" data-action="add-card">+ Karte anlegen</button>
+          <button type="button" class="ed-button ed-button--small ed-button--icon" data-action="add-card">${icon("plus")}Karte anlegen</button>
         </div>`;
       return;
     }
@@ -398,7 +424,7 @@
       list.innerHTML = `
         <div class="ed-empty">
           <p>Noch keine Ladestation.</p>
-          <button type="button" class="ed-button ed-button--small" data-action="add-operator">+ Ladestation anlegen</button>
+          <button type="button" class="ed-button ed-button--small ed-button--icon" data-action="add-operator">${icon("plus")}Ladestation anlegen</button>
         </div>`;
       return;
     }
@@ -446,7 +472,7 @@
           ${slotFields(index, "preferred", "Empfohlene Karte", op.preferred)}
           <button type="button" class="ed-swap" data-action="op-swap" data-index="${index}"
                   aria-label="Empfohlene und alternative Karte tauschen" title="Tauschen">
-            <span aria-hidden="true">⇄</span>
+            ${icon("swap-horizontal")}
           </button>
           ${slotFields(index, "fallback", "Alternative", op.fallback)}
         </div>
@@ -619,7 +645,7 @@
 
     // Genau ein gefüllter Knopf: mit eingerichtetem Server das Speichern dort,
     // sonst der Download.
-    const serverMode = server.available && server.https && server.configured;
+    const serverMode = mode === "web";
     $("downloadZip").classList.toggle("ed-button--primary", !serverMode && withLogos);
     $("downloadYaml").classList.toggle("ed-button--primary", !serverMode && !withLogos);
 
@@ -956,7 +982,7 @@
     loadError = "";
     try {
       // Über den Endpunkt kommt die Version mit, gegen die später gespeichert wird.
-      if (server.available) {
+      if (mode === "web") {
         const body = await api("load");
         const label = body.example
           ? "Beispielkonfiguration (noch keine eigene custom_data.yaml)"
@@ -1059,6 +1085,14 @@
     return yaml;
   }
 
+  // Web-Modus: Kopie der aktuellen Fassung im Editor, nur als Sicherung.
+  $("exportYaml").addEventListener("click", () => {
+    const yaml = exportYaml();
+    if (yaml === null) return;
+    const stamp = new Date().toISOString().slice(0, 10);
+    download(new Blob([yaml], { type: "text/yaml;charset=utf-8" }), `custom_data-${stamp}.yaml`);
+  });
+
   $("downloadYaml").addEventListener("click", () => {
     const yaml = exportYaml();
     if (yaml === null) return;
@@ -1082,9 +1116,11 @@
 
   /* --------------------------------------------------------- Ziehen & Ablegen */
 
+  // Datei ablegen = Datei öffnen; das gibt es nur im manuellen Modus.
   ["dragenter", "dragover"].forEach((type) =>
     document.addEventListener(type, (event) => {
       event.preventDefault();
+      if (mode !== "manual") return;
       document.body.classList.add("ed-dragging");
     })
   );
@@ -1099,7 +1135,7 @@
 
   document.addEventListener("drop", (event) => {
     const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
-    if (file) loadFile(file);
+    if (file && mode === "manual") loadFile(file);
   });
 
   /* ------------------------------------------------- Auf dem Server speichern */
@@ -1121,6 +1157,24 @@
     token: ""
   };
   let serverVersion = null; // Version der zuletzt vom Server geladenen YAML
+
+  /*
+   * Betriebsart der Installation (ADR 0009). "manual": die YAML wird als Datei
+   * gepflegt – öffnen, bearbeiten, herunterladen. "web": der Editor speichert auf
+   * dem Server. Web-verwaltet ist eine Installation genau dann, wenn dort eine
+   * Zugangsdatei custom_editor.php liegt; umschalten geht also nur per FTP.
+   */
+  let mode = "manual";
+
+  function applyMode() {
+    document.querySelectorAll("[data-mode]").forEach((element) => {
+      element.classList.toggle("hidden", element.getAttribute("data-mode") !== mode);
+    });
+    const badge = $("modeBadge");
+    badge.textContent = mode === "web" ? "Web-verwaltet" : "Manuell (YAML)";
+    badge.classList.toggle("ed-mode--web", mode === "web");
+    $("exampleButton").textContent = mode === "web" ? "Neu vom Server laden" : "Vom Server laden";
+  }
 
   async function api(action, payload) {
     const headers = { "Content-Type": "application/json", "X-Ladegams-Editor": "1" };
@@ -1154,6 +1208,12 @@
     return body;
   }
 
+  function setupMessage(level, text) {
+    const box = $("setupMessage");
+    box.className = text ? `ed-issue ed-msg ed-issue--${level}` : "ed-issue ed-msg";
+    box.textContent = text || "";
+  }
+
   function serverMessage(level, text) {
     // Die Meldung bleibt immer im DOM (Live-Region); leer ist sie nur unsichtbar.
     const box = $("serverMessage");
@@ -1167,16 +1227,14 @@
   }
 
   function showOnly(id) {
-    for (const part of ["setupForm", "loginForm", "serverActions"]) {
+    for (const part of ["loginForm", "serverActions"]) {
       $(part).classList.toggle("hidden", part !== id);
     }
   }
 
+  // Web-Modus: Anmelden, Speichern, Sicherungen.
   function renderServer() {
-    const panel = $("serverPanel");
-    panel.classList.toggle("hidden", !server.available);
-    if (!server.available) return;
-
+    if (mode !== "web") return;
     const hint = $("serverHint");
 
     if (!server.https) {
@@ -1187,15 +1245,11 @@
     }
 
     if (!server.configured) {
-      showOnly("setupForm");
-      hint.innerHTML = server.configInvalid
-        ? "Die Zugangsdatei <code>custom_editor.php</code> ist vorhanden, aber unvollständig. " +
-          "Bitte hier neu erzeugen und die vorhandene Datei ersetzen."
-        : "Der Zugang ist noch nicht eingerichtet. Passwort festlegen, die erzeugte Datei " +
-          "<code>custom_editor.php</code> herunterladen und per FTP in denselben Ordner wie " +
-          "<code>index.html</code> legen, dann diese Seite neu laden. Die Datei enthält nur " +
-          "einen Hash des Passworts. Den Umweg über FTP braucht es, damit niemand ohne " +
-          "Zugriff auf den Server den Zugang einrichten kann.";
+      showOnly(null);
+      hint.innerHTML =
+        "Die Zugangsdatei <code>custom_editor.php</code> ist beschädigt. Per FTP löschen, " +
+        "diese Seite neu laden (dann ist die Installation wieder manuell) und unter " +
+        "„Auf Web-Verwaltung umstellen“ eine neue erzeugen.";
       return;
     }
 
@@ -1216,6 +1270,34 @@
           "bis die Schreibrechte angepasst sind."
       );
     }
+  }
+
+  // Manueller Modus: der Weg zur Web-Verwaltung (nur mit Zugriff auf den Server).
+  function renderSetup() {
+    if (mode !== "manual") return;
+    const hint = $("setupHint");
+    const form = $("setupForm");
+
+    if (!server.available) {
+      form.classList.add("hidden");
+      hint.textContent =
+        "Web-Verwaltung braucht PHP auf dem Webserver. Hier läuft kein PHP – die " +
+        "Konfiguration wird als Datei gepflegt.";
+      return;
+    }
+    if (!server.https) {
+      form.classList.add("hidden");
+      hint.textContent = "Die Umstellung geht nur über HTTPS. Bitte diese Seite über https:// öffnen.";
+      return;
+    }
+    form.classList.remove("hidden");
+    hint.innerHTML =
+      "Danach wird die Konfiguration hier im Editor bearbeitet und direkt auf dem Server " +
+      "gespeichert, mit Sicherungen. Passwort festlegen, die erzeugte Datei " +
+      "<code>custom_editor.php</code> per FTP in denselben Ordner wie <code>index.html</code> " +
+      "legen und die Seite neu laden. Der Umweg über FTP stellt sicher, dass nur umstellen " +
+      "kann, wer Zugriff auf den Server hat. Zurück zur Datei: <code>custom_editor.php</code> " +
+      "löschen oder umbenennen.";
   }
 
   async function loadBackups() {
@@ -1260,11 +1342,15 @@
         logoMaxBytes = Math.min(logoMaxBytes, status.limits.logoBytes);
       }
       server.token = status.token || "";
+      mode = status.mode === "web" ? "web" : "manual";
     } catch (err) {
       // Kein PHP, kein Endpunkt oder ein Fehler: Der Editor bleibt beim Download.
       server.available = false;
+      mode = "manual";
     }
+    applyMode();
     renderServer();
+    renderSetup();
     updateButtons();
     if (server.authenticated) loadBackups();
   }
@@ -1423,16 +1509,16 @@
     event.preventDefault();
     const password = $("setupPassword").value;
     if (password !== $("setupRepeat").value) {
-      serverMessage("error", "Die beiden Passwörter stimmen nicht überein.");
+      setupMessage("error", "Die beiden Passwörter stimmen nicht überein.");
       return;
     }
     // Wie der Server: mindestens 16 Zeichen, höchstens 72 Byte (bcrypt).
     if ([...password].length < 16) {
-      serverMessage("error", "Das Passwort braucht mindestens 16 Zeichen.");
+      setupMessage("error", "Das Passwort braucht mindestens 16 Zeichen.");
       return;
     }
     if (new TextEncoder().encode(password).length > 72) {
-      serverMessage(
+      setupMessage(
         "error",
         "Das Passwort ist zu lang (höchstens 72 Byte – Umlaute zählen doppelt, Emojis vierfach)."
       );
@@ -1443,13 +1529,13 @@
       download(new Blob([body.file], { type: "application/x-php" }), "custom_editor.php");
       $("setupPassword").value = "";
       $("setupRepeat").value = "";
-      serverMessage(
+      setupMessage(
         "ok",
         "custom_editor.php wurde heruntergeladen. Per FTP in denselben Ordner wie index.html " +
           "legen und diese Seite neu laden."
       );
     } catch (err) {
-      serverMessage("error", err.message);
+      setupMessage("error", err.message);
     }
   });
 
@@ -1503,6 +1589,8 @@
 
   /* ----------------------------------------------------------------- Start */
 
+  applyMode();
+  renderSetup();
   renderAll();
 
   // Auf einer ausgelieferten Instanz direkt die Konfiguration vom Server laden.

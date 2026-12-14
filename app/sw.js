@@ -44,6 +44,7 @@ const PRECACHE_URLS = [
   "style.css",
   "app.js",
   "info.js",
+  "footer.js",
   "version.js",
   "update-check.js",
   "sw-register.js",

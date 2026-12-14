@@ -770,6 +770,9 @@ function action_status(array $config): void
     $auth = current_auth($config);
     $body = [
         'ok' => true,
+        // Betriebsart der Installation (ADR 0009): Ohne Zugangsdatei wird die
+        // YAML manuell gepflegt, mit ihr über den Editor auf dem Server.
+        'mode' => $config['state'] === 'missing' ? 'manual' : 'web',
         'configured' => $config['state'] === 'ok',
         'configInvalid' => $config['state'] === 'invalid',
         'https' => is_https() || is_dev_server(),
@@ -1043,7 +1046,20 @@ if (!is_array($request) || ($request !== [] && array_is_list($request))) {
 }
 
 $action = $request['action'] ?? '';
-switch (is_string($action) ? $action : '') {
+$action = is_string($action) ? $action : '';
+
+// Manueller Modus (keine Zugangsdatei): nur Status und das Erzeugen einer
+// Zugangsdatei. Umschalten geht ausschließlich über den Server (ADR 0009).
+$known = ['status', 'hash', 'login', 'logout', 'load', 'backups', 'logo', 'save'];
+if (!in_array($action, $known, true)) {
+    fail(400, 'Unbekannte Aktion.');
+}
+if ($config['state'] === 'missing' && $action !== 'status' && $action !== 'hash') {
+    fail(409, 'Diese Installation wird manuell per YAML-Datei verwaltet. Auf Web-Verwaltung '
+        . 'umstellen: Zugangsdatei custom_editor.php per FTP ablegen.', ['reason' => 'manual']);
+}
+
+switch ($action) {
     case 'status':
         action_status($config);
         break;

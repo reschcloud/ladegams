@@ -1,6 +1,6 @@
 # 0007 – Save the configuration from the editor through an optional PHP endpoint
 
-- Status: accepted
+- Status: accepted; operating modes amended by [0009](0009-two-operating-modes.md)
 - Date: 2026-12-14
 
 ## Context

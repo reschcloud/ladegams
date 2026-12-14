@@ -43,8 +43,15 @@ python3 -m http.server 8000 --directory app
 
 - `app/index.html`, `app/app.js` – main page: station picker (YAML order, first operator
   selected), two recommendation cards, operator header.
-- `app/info.html`, `app/info.js` – info page from `meta`: title, intro, paragraphs, optional
-  privacy/imprint links, installed version and update hint.
+- `app/info.html`, `app/info.js` – info page from `meta`: title, intro, paragraphs.
+- `app/footer.js` – the footer shared by `info.html` and `editor.html`: privacy/imprint links
+  from `meta` (`safeLink`), installed version, update hint and switch; also
+  `fetchConfigText` with the example fallback. The editor's footer sits at the end of the
+  page (`.info-footer--static`) and loads the links itself (`data-load-links="true"`).
+- Icons are Material Design Icons (Apache-2.0, `THIRD_PARTY_NOTICES.md`), embedded as
+  inline SVG paths (`<svg class="icon">` in the pages, `ICONS` in `editor.js`), never as
+  a font or a remote file. Add a new icon by copying its path from `@mdi/svg` and listing
+  it in the notices. The logo in the top bar links to `index.html` (`.brand-home`).
 - `app/style.css` – all styles, custom properties on `:root`, light/dark via
   `prefers-color-scheme`.
 - `app/custom_data.example.yaml` and `app/example_images/` – the shipped example. The
@@ -98,7 +105,7 @@ python3 -m http.server 8000 --directory app
   YAML as a store-only ZIP (`editor-lib.js`, no dependency). SVGs are rebuilt in the
   browser with the same allowlists as the endpoint (`sanitizeSvg`); `scripts/check.js` fails
   when the lists in `editor-lib.js` and `editor-api.php` differ – change both together.
-- Links from the configuration go through `safeLink` in `info.js` (absolute `https:`,
+- Links from the configuration go through `safeLink` in `footer.js` (absolute `https:`,
   `http:`, `mailto:` only), logos through `localImage` in `app.js` (own origin only); text
   from it is set with `textContent` or escaped. The editor checks that its YAML parses
   again before every save or export – keep that when touching the emitter.
@@ -117,6 +124,12 @@ python3 -m http.server 8000 --directory app
   any of this without a new ADR; extend `scripts/check-php.php` with every change.
 - No first-visitor setup: the password hash lives in `custom_editor.php`, which the operator
   uploads by FTP. The endpoint only computes its content.
+- **Two operating modes (ADR 0009):** an installation is web-managed exactly when
+  `custom_editor.php` exists, otherwise manual. In manual mode the endpoint accepts only
+  `status` and `hash` (409 `reason: manual`); the editor shows only file actions and
+  downloads plus the collapsed switch section. In web-managed mode it shows only login,
+  save, backups and the export link. Mark mode-specific elements in `editor.html` with
+  `data-mode="manual|web"`; never add a way to switch modes from the browser.
 - Preserve the deployed `custom_data.yaml`, `custom_images/`, `custom_editor.php` and
   `custom_backups/` during upgrades – they are the operator's data, not the project's, and
   never in the repository or the release ZIP (`.gitignore`, ADR 0008). The release workflow
