@@ -38,9 +38,10 @@
     <section class="ed-panel">
       <h2 class="ed-h2">Datei</h2>
       <p class="ed-hint">
-        Die eigene <code>custom_data.yaml</code> öffnen, hier bearbeiten und anschließend
-        wieder auf den Webserver legen. Es wird nichts hochgeladen: alles passiert im
-        Browser.
+        Die eigene <code>custom_data.yaml</code> öffnen und hier bearbeiten. Speichern geht
+        direkt auf dem Server, wenn dort PHP läuft und der Zugang eingerichtet ist (unten
+        „Auf dem Server speichern“) – sonst als Download, der wieder auf den Webserver
+        gelegt wird.
       </p>
 
       <div class="ed-row ed-row--wrap">
@@ -124,9 +125,61 @@
       <div id="previewBox" class="ed-preview"></div>
     </section>
 
+    <section class="ed-panel hidden" id="serverPanel">
+      <h2 class="ed-h2">Auf dem Server speichern</h2>
+      <p class="ed-hint" id="serverHint"></p>
+
+      <form id="setupForm" class="hidden" autocomplete="off">
+        <div class="ed-grid">
+          <label class="ed-field">
+            <span>Neues Passwort (mindestens 16 Zeichen)</span>
+            <input type="password" id="setupPassword" autocomplete="new-password" required>
+          </label>
+          <label class="ed-field">
+            <span>Passwort wiederholen</span>
+            <input type="password" id="setupRepeat" autocomplete="new-password" required>
+          </label>
+        </div>
+        <div class="ed-row ed-row--wrap">
+          <button type="submit" class="ed-button">Zugangsdatei erzeugen</button>
+        </div>
+      </form>
+
+      <form id="loginForm" class="hidden">
+        <!-- Für Passwort-Manager: zugehöriger Benutzername der Installation -->
+        <input type="text" name="username" value="ladegams-editor" autocomplete="username" hidden>
+        <div class="ed-row ed-row--wrap">
+          <label class="ed-field ed-field--inline">
+            <span>Passwort</span>
+            <input type="password" id="loginPassword" autocomplete="current-password" required>
+          </label>
+          <button type="submit" class="ed-button ed-button--primary">Anmelden</button>
+        </div>
+      </form>
+
+      <div id="serverActions" class="hidden">
+        <div class="ed-row ed-row--wrap">
+          <button type="button" id="serverSave" class="ed-button ed-button--primary">
+            Auf dem Server speichern
+          </button>
+          <button type="button" id="logoutButton" class="ed-button ed-button--ghost">
+            Abmelden
+          </button>
+        </div>
+        <div class="ed-row ed-row--wrap ed-backups">
+          <select id="backupSelect" class="ed-select" aria-label="Sicherung"></select>
+          <button type="button" id="backupLoad" class="ed-button ed-button--small">
+            Sicherung in den Editor laden
+          </button>
+        </div>
+      </div>
+
+      <div id="serverMessage" class="ed-issue hidden" role="status"></div>
+    </section>
+
     <section class="ed-panel">
       <div class="ed-head">
-        <h2 class="ed-h2">Speichern</h2>
+        <h2 class="ed-h2">Herunterladen</h2>
         <button type="button" id="logoCheckButton" class="ed-button ed-button--ghost ed-button--small">
           Logos prüfen
         </button>

@@ -772,6 +772,26 @@ code{color:var(--accent)}
 
 .ed-issue--error{ border-left-color: #d4574e; }
 .ed-issue--warn{ border-left-color: var(--warn); }
+.ed-issue--ok{ border-left-color: var(--ok); }
+
+/* Auf dem Server speichern */
+.ed-field--inline{
+  flex: 1 1 220px;
+  max-width: 340px;
+}
+
+.ed-row:has(> .ed-field--inline){
+  align-items: flex-end;
+}
+
+.ed-backups{
+  margin-top: 12px;
+}
+
+#serverPanel form + form,
+#serverMessage{
+  margin-top: 12px;
+}
 
 .ed-grid{
   display: grid;

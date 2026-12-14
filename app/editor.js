@@ -23,6 +23,9 @@
   let loadError = "";
   let previewUrls = [];
   let previewIndex = 0;
+  let dirty = false; // ungespeicherte Änderungen
+  let saving = false; // Speichern auf dem Server läuft
+  const usedCardKeys = new Set(); // einmal vergebene Kartenschlüssel dieser Sitzung
 
   /* ------------------------------------------------------------- Helfer */
 
@@ -72,6 +75,11 @@
     return url;
   }
 
+  const LOGO_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp", ".svg"];
+  const LOGO_MAX_BYTES = 2 * 1024 * 1024;
+
+  // Genau ein Punkt vor der Endung: editor-api.php lehnt "logo.php.png" ab,
+  // weil manche Server solche Namen als PHP ausführen würden.
   function sanitizeFileName(name) {
     const dot = name.lastIndexOf(".");
     const base = dot > 0 ? name.slice(0, dot) : name;
@@ -84,10 +92,102 @@
       .replace(/Ö/g, "Oe")
       .replace(/Ü/g, "Ue")
       .replace(/ß/g, "ss")
-      .replace(/[^A-Za-z0-9._-]+/g, "-")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^A-Za-z0-9_-]+/g, "-")
       .replace(/-+/g, "-")
-      .replace(/^[-.]+|[-.]+$/g, "");
-    return (clean || "logo") + (ext || "");
+      .replace(/^[-_]+|[-_]+$/g, "")
+      .slice(0, 80);
+    return (clean || "logo") + ext;
+  }
+
+  // Tatsächlicher Bildtyp nach den ersten Bytes – die Endung lügt manchmal
+  // (PNG, das .jpg heißt). Der Server prüft dasselbe und lehnt sonst ab.
+  function detectImageType(bytes) {
+    const starts = (...values) => values.every((value, index) => bytes[index] === value);
+    if (starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return ".png";
+    if (starts(0xff, 0xd8, 0xff)) return ".jpg";
+    if (
+      starts(0x52, 0x49, 0x46, 0x46) &&
+      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+    ) {
+      return ".webp";
+    }
+    const head = new TextDecoder().decode(bytes.subarray(0, 4096));
+    if (/<svg[\s>]/i.test(head)) return ".svg";
+    return null;
+  }
+
+  // Angehängte Logos, auf die das Modell noch verweist (verwaiste fallen weg).
+  function attachedLogos() {
+    const paths = referencedPaths();
+    return [...logoFiles].filter(([path]) => paths.has(path));
+  }
+
+  // Pfade, auf die das Modell gerade verweist.
+  function referencedPaths() {
+    const paths = new Set();
+    for (const card of model.cards) if (card.logo) paths.add(card.logo);
+    for (const op of model.operators) if (op.logo) paths.add(op.logo);
+    return paths;
+  }
+
+  // Ein neues Logo bekommt einen Namen, den weder ein anderer Anhang noch ein
+  // anderer Eintrag benutzt – sonst zeigten zwei Karten dasselbe Bild.
+  function uniqueLogoPath(name, entry) {
+    const taken = new Set(logoFiles.keys());
+    for (const card of model.cards) if (card !== entry && card.logo) taken.add(card.logo);
+    for (const op of model.operators) if (op !== entry && op.logo) taken.add(op.logo);
+
+    const dot = name.lastIndexOf(".");
+    const base = name.slice(0, dot);
+    const ext = name.slice(dot);
+    let path = `${L.CARD_LOGO_DIR}${name}`;
+    for (let n = 2; taken.has(path); n++) {
+      path = `${L.CARD_LOGO_DIR}${base.slice(0, 76)}-${n}${ext}`;
+    }
+    return path;
+  }
+
+  // Angehängter Logo-Pfad an allen Stellen umbenennen (nach Namenskonflikt auf dem Server).
+  function renameAttachment(from, to) {
+    const file = logoFiles.get(from);
+    logoFiles.delete(from);
+    logoFiles.set(to, file);
+    for (const card of model.cards) if (card.logo === from) card.logo = to;
+    for (const op of model.operators) if (op.logo === from) op.logo = to;
+  }
+
+  function markDirty() {
+    dirty = true;
+  }
+
+  function confirmDiscard() {
+    return (
+      !dirty ||
+      window.confirm(
+        "Es gibt ungespeicherte Änderungen. Verwerfen? (Abbrechen: zuerst speichern oder " +
+          "„Nur YAML herunterladen“.)"
+      )
+    );
+  }
+
+  window.addEventListener("beforeunload", (event) => {
+    if (!dirty) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
+
+  // Die erzeugte YAML muss sich wieder einlesen lassen – sonst zeigte die App
+  // allen Nutzer:innen nur die Fehlerkarte.
+  function yamlProblem(text) {
+    try {
+      jsyaml.load(text);
+      return "";
+    } catch (err) {
+      return `Die erzeugte Konfiguration ist kein gültiges YAML (${err.message.split("\n")[0]}). ` +
+        "Bitte den zuletzt geänderten Text prüfen.";
+    }
   }
 
   function zipPathFor(path) {
@@ -119,11 +219,17 @@
     return `
       <div class="ed-row ed-row--wrap ed-logo">
         <label class="ed-button ed-button--small">
-          <input type="file" accept=".svg,.png,.jpg,.jpeg,.webp,image/*"
+          <input type="file" accept="${LOGO_EXTENSIONS.join(",")}"
                  data-logo="${kind}" data-index="${index}" hidden>
           Logo-Datei …
         </label>
         <span class="ed-fileinfo ${status === "missing" ? "ed-fileinfo--bad" : ""}">${note}</span>
+        ${file
+          ? `<button type="button" class="ed-button ed-button--small ed-button--ghost"
+                     data-action="logo-detach" data-kind="${kind}" data-index="${index}">
+               Anhang entfernen
+             </button>`
+          : ""}
       </div>
     `;
   }
@@ -415,16 +521,18 @@
   function updateButtons() {
     const issues = L.validate(model);
     const errors = issues.some((issue) => issue.level === "error");
-    const withLogos = logoFiles.size > 0;
+    const logoCount = attachedLogos().length;
+    const withLogos = logoCount > 0;
 
+    $("serverSave").disabled = errors || saving;
     $("downloadYaml").disabled = errors;
     $("downloadZip").disabled = errors || !withLogos;
     $("downloadZip").textContent = withLogos
-      ? `ZIP herunterladen (${logoFiles.size} Logo${logoFiles.size === 1 ? "" : "s"})`
+      ? `ZIP herunterladen (${logoCount} Logo${logoCount === 1 ? "" : "s"})`
       : "ZIP herunterladen";
 
     $("saveHint").innerHTML = withLogos
-      ? `Das ZIP enthält <code>custom_data.yaml</code> und ${logoFiles.size} Logo-Datei(en) ` +
+      ? `Das ZIP enthält <code>custom_data.yaml</code> und ${logoCount} Logo-Datei(en) ` +
         `unter <code>custom_images/</code>.`
       : `Ohne hochgeladene Logos entsteht nur die YAML-Datei. Mit Logos entsteht ein ZIP, ` +
         `das <code>custom_data.yaml</code> und <code>custom_images/</code> zusammen enthält.`;
@@ -459,21 +567,28 @@
         throw new Error("Die Datei enthält keine LADEGAMS-Konfiguration.");
       }
       model = L.toModel(data);
+      for (const card of model.cards) usedCardKeys.add(card.key);
       logoFiles.clear();
       logoStatus.clear();
       previewIndex = 0;
+      dirty = false;
       $("fileInfo").textContent = name ? `geöffnet: ${name}` : "";
       renderAll();
+      return true;
     } catch (err) {
       loadError = `Datei nicht lesbar: ${err.message}`;
       renderIssues();
+      return false;
     }
   }
 
   function loadFile(file) {
-    if (!file) return;
+    if (!file || !confirmDiscard()) return;
     const reader = new FileReader();
-    reader.onload = () => loadText(String(reader.result || ""), file.name);
+    reader.onload = () => {
+      // Nicht vom Server geladen: Speichern fragt vor dem Überschreiben nach.
+      if (loadText(String(reader.result || ""), file.name)) serverVersion = null;
+    };
     reader.onerror = () => {
       loadError = `Datei konnte nicht gelesen werden: ${file.name}`;
       renderIssues();
@@ -491,10 +606,20 @@
     if (!path) return;
 
     setPath(path, input.value);
+    markDirty();
 
     if (path.endsWith(".card")) {
       renderPreviewSelect();
       renderPreview();
+    }
+
+    // Kartenname: Kopfzeile der Karte und Auswahllisten der Stationen sofort nachziehen.
+    const cardName = /^cards\.(\d+)\.name$/.exec(path);
+    if (cardName) {
+      const index = Number(cardName[1]);
+      const title = document.querySelectorAll("#cardsList .ed-item-title")[index];
+      if (title) title.textContent = input.value || `Karte ${index + 1}`;
+      renderOperators();
     }
     refresh();
   });
@@ -511,13 +636,42 @@
       const entry = kind === "cards" ? model.cards[index] : model.operators[index];
       if (!entry) return;
 
+      input.value = "";
+      if (file.size > LOGO_MAX_BYTES) {
+        loadError = `Logo „${file.name}“ ist größer als 2 MB. Bitte verkleinern.`;
+        renderIssues();
+        return;
+      }
+
       const reader = new FileReader();
       reader.onload = () => {
-        const name = sanitizeFileName(file.name);
-        const path = `${L.CARD_LOGO_DIR}${name}`;
-        logoFiles.set(path, { name, bytes: new Uint8Array(reader.result) });
+        const bytes = new Uint8Array(reader.result);
+        const type = detectImageType(bytes);
+        if (!type) {
+          loadError = `Logo „${file.name}“: nur PNG, JPG, WebP oder SVG sind möglich.`;
+          renderIssues();
+          return;
+        }
+        if (type === ".svg" && server.available && server.svg === false) {
+          loadError =
+            `Logo „${file.name}“: Dieser Server kann SVG-Dateien nicht prüfen (PHP-Erweiterung ` +
+            "dom fehlt). Bitte das Logo als PNG exportieren.";
+          renderIssues();
+          return;
+        }
+        // Endung nach dem tatsächlichen Inhalt (ein PNG namens .jpg wird .png).
+        let name = sanitizeFileName(file.name);
+        const dot = name.lastIndexOf(".");
+        const ext = dot > 0 ? name.slice(dot).toLowerCase() : "";
+        const sameType = ext === type || (type === ".jpg" && ext === ".jpeg");
+        if (!sameType) name = `${dot > 0 ? name.slice(0, dot) : name}${type}`;
+
+        loadError = "";
+        const path = uniqueLogoPath(name, entry);
+        logoFiles.set(path, { name: file.name, bytes });
         logoStatus.delete(path);
         entry.logo = path;
+        markDirty();
         renderAll();
       };
       reader.readAsArrayBuffer(file);
@@ -538,8 +692,10 @@
     const action = button.getAttribute("data-action");
 
     if (action === "add-card") {
+      const key = L.newCardKey(model, usedCardKeys);
+      usedCardKeys.add(key);
       model.cards.push({
-        key: L.slugify(`karte${model.cards.length + 1}`, "karte"),
+        key,
         name: "",
         logo: "",
         extra: {},
@@ -553,7 +709,34 @@
       return;
     } else if (action === "card-up") move(model.cards, index, index - 1);
     else if (action === "card-down") move(model.cards, index, index + 1);
-    else if (action === "card-remove") model.cards.splice(index, 1);
+    else if (action === "card-remove") {
+      // Verweise der Stationen mit entfernen – eine später neu angelegte Karte
+      // darf nicht stillschweigend an ihre Stelle treten.
+      const card = model.cards[index];
+      const users = model.operators.filter(
+        (op) => op.preferred.card === card.key || op.fallback.card === card.key
+      );
+      if (
+        users.length &&
+        !window.confirm(
+          `„${card.name || card.key}“ ist ${users.length} Ladestation(en) zugeordnet. ` +
+            "Trotzdem löschen? Dort steht danach „— keine —“."
+        )
+      ) {
+        return;
+      }
+      for (const op of users) {
+        if (op.preferred.card === card.key) op.preferred.card = "";
+        if (op.fallback.card === card.key) op.fallback.card = "";
+      }
+      model.cards.splice(index, 1);
+    } else if (action === "logo-detach") {
+      const kind = button.getAttribute("data-kind");
+      const entry = kind === "cards" ? model.cards[index] : model.operators[index];
+      if (!entry) return;
+      logoFiles.delete(entry.logo);
+      entry.logo = "";
+    }
     else if (action === "add-operator") {
       model.operators.push({
         id: `station${model.operators.length + 1}`,
@@ -577,6 +760,7 @@
       const preferred = op.preferred;
       op.preferred = op.fallback;
       op.fallback = preferred;
+      markDirty();
       renderOperators();
       renderPreview();
       renderYaml();
@@ -588,6 +772,7 @@
     else if (action === "op-remove") model.operators.splice(index, 1);
     else return;
 
+    markDirty();
     renderAll();
   });
 
@@ -599,9 +784,15 @@
     event.target.value = "";
   });
 
-  $("exampleButton").addEventListener("click", async () => {
+  async function loadFromServer() {
     loadError = "";
     try {
+      // Über den Endpunkt kommt die Version mit, gegen die später gespeichert wird.
+      if (server.available) {
+        const body = await api("load");
+        if (loadText(body.yaml, "custom_data.yaml (vom Server)")) serverVersion = body.version;
+        return;
+      }
       const res = await fetch("./custom_data.yaml", { cache: "no-store" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       loadText(await res.text(), "custom_data.yaml (vom Server)");
@@ -611,9 +802,17 @@
         "file:// geöffnet ist, bitte die Datei über „Datei öffnen“ auswählen.";
       renderIssues();
     }
+  }
+
+  $("exampleButton").addEventListener("click", () => {
+    if (confirmDiscard()) loadFromServer();
   });
 
   $("newButton").addEventListener("click", () => {
+    if (!confirmDiscard()) return;
+    usedCardKeys.add("karte1");
+    serverVersion = null;
+    dirty = false;
     model = L.emptyModel();
     model.cards.push({ key: "karte1", name: "", logo: "", extra: {} });
     model.operators.push({
@@ -642,6 +841,11 @@
     await Promise.all(
       [...paths].map(async (path) => {
         if (logoFiles.has(path)) return;
+        // Fremde Adressen fragt der Editor gar nicht erst an.
+        if (!L.isLocalPath(path)) {
+          logoStatus.set(path, "missing");
+          return;
+        }
         try {
           const res = await fetch(path, { method: "GET", cache: "no-store" });
           logoStatus.set(path, res.ok ? "ok" : "missing");
@@ -663,18 +867,34 @@
       : "YAML ausblenden";
   });
 
+  function exportYaml() {
+    const yaml = L.toYaml(model);
+    const problem = yamlProblem(yaml);
+    if (problem) {
+      loadError = problem;
+      renderIssues();
+      return null;
+    }
+    return yaml;
+  }
+
   $("downloadYaml").addEventListener("click", () => {
-    const blob = new Blob([L.toYaml(model)], { type: "text/yaml;charset=utf-8" });
-    download(blob, "custom_data.yaml");
+    const yaml = exportYaml();
+    if (yaml === null) return;
+    download(new Blob([yaml], { type: "text/yaml;charset=utf-8" }), "custom_data.yaml");
+    dirty = false;
   });
 
   $("downloadZip").addEventListener("click", () => {
-    const files = [{ name: "custom_data.yaml", data: L.toYaml(model) }];
-    for (const [path, file] of logoFiles) {
+    const yaml = exportYaml();
+    if (yaml === null) return;
+    const files = [{ name: "custom_data.yaml", data: yaml }];
+    for (const [path, file] of attachedLogos()) {
       files.push({ name: zipPathFor(path), data: file.bytes });
     }
     const zip = L.createZip(files);
     download(new Blob([zip], { type: "application/zip" }), "ladegams-konfiguration.zip");
+    dirty = false;
   });
 
   /* --------------------------------------------------------- Ziehen & Ablegen */
@@ -699,12 +919,403 @@
     if (file) loadFile(file);
   });
 
+  /* ------------------------------------------------- Auf dem Server speichern */
+
+  /*
+   * Optional: editor-api.php speichert direkt auf dem Server (ADR 0007). Fehlt
+   * PHP oder der Endpunkt, bleibt der Bereich ausgeblendet und der Editor
+   * arbeitet wie bisher nur mit Downloads.
+   */
+
+  const API_URL = "editor-api.php";
+  const server = {
+    available: false,
+    configured: false,
+    configInvalid: false,
+    https: false,
+    authenticated: false,
+    writable: true,
+    token: ""
+  };
+  let serverVersion = null; // Version der zuletzt vom Server geladenen YAML
+
+  async function api(action, payload) {
+    const headers = { "Content-Type": "application/json", "X-Ladegams-Editor": "1" };
+    if (server.token) headers["X-Ladegams-Token"] = server.token;
+
+    const res = await fetch(API_URL, {
+      method: "POST",
+      headers,
+      credentials: "same-origin",
+      cache: "no-store",
+      body: JSON.stringify(Object.assign({ action }, payload || {}))
+    });
+
+    let body = null;
+    try {
+      body = await res.json();
+    } catch (err) {
+      body = null;
+    }
+    if (!body || typeof body !== "object") {
+      const error = new Error("Der Server hat nicht wie erwartet geantwortet.");
+      error.status = res.status;
+      throw error;
+    }
+    if (!res.ok || body.ok !== true) {
+      const error = new Error(body.error || `HTTP ${res.status}`);
+      error.status = res.status;
+      error.body = body;
+      throw error;
+    }
+    return body;
+  }
+
+  function serverMessage(level, text) {
+    const box = $("serverMessage");
+    if (!text) {
+      box.className = "ed-issue hidden";
+      box.textContent = "";
+      return;
+    }
+    box.className = `ed-issue ed-issue--${level}`;
+    box.textContent = text;
+  }
+
+  function showOnly(id) {
+    for (const part of ["setupForm", "loginForm", "serverActions"]) {
+      $(part).classList.toggle("hidden", part !== id);
+    }
+  }
+
+  function renderServer() {
+    const panel = $("serverPanel");
+    panel.classList.toggle("hidden", !server.available);
+    if (!server.available) return;
+
+    const hint = $("serverHint");
+
+    if (!server.https) {
+      showOnly(null);
+      hint.textContent =
+        "Speichern auf dem Server geht nur über HTTPS. Bitte diese Seite über https:// öffnen.";
+      return;
+    }
+
+    if (!server.configured) {
+      showOnly("setupForm");
+      hint.innerHTML = server.configInvalid
+        ? "Die Zugangsdatei <code>custom_editor.php</code> ist vorhanden, aber unvollständig. " +
+          "Bitte hier neu erzeugen und die vorhandene Datei ersetzen."
+        : "Der Zugang ist noch nicht eingerichtet. Passwort festlegen, die erzeugte Datei " +
+          "<code>custom_editor.php</code> herunterladen und per FTP in denselben Ordner wie " +
+          "<code>index.html</code> legen, dann diese Seite neu laden. Die Datei enthält nur " +
+          "einen Hash des Passworts. Den Umweg über FTP braucht es, damit niemand ohne " +
+          "Zugriff auf den Server den Zugang einrichten kann.";
+      return;
+    }
+
+    if (!server.authenticated) {
+      showOnly("loginForm");
+      hint.textContent = "Mit dem Passwort dieser Installation anmelden.";
+      return;
+    }
+
+    showOnly("serverActions");
+    hint.innerHTML =
+      "Speichern ersetzt <code>custom_data.yaml</code> auf dem Server und legt neu " +
+      "angehängte Logos unter <code>custom_images/</code> ab – vorhandene Logos werden nie " +
+      "überschrieben, ein neues bekommt notfalls einen eigenen Namen. SVG-Logos werden " +
+      "dabei bereinigt. Die bisherige Fassung bleibt als Sicherung erhalten (die letzten 20).";
+    if (!server.writable) {
+      serverMessage(
+        "warn",
+        "Der Webserver darf in diesem Ordner nicht schreiben. Speichern wird scheitern, " +
+          "bis die Schreibrechte angepasst sind."
+      );
+    }
+  }
+
+  async function loadBackups() {
+    const select = $("backupSelect");
+    let names = [];
+    try {
+      names = (await api("backups")).backups || [];
+    } catch (err) {
+      names = [];
+    }
+
+    // Der Server benennt Sicherungen in UTC; angezeigt wird die Ortszeit.
+    const label = (name) => {
+      const m = /^custom_data-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/.exec(name);
+      if (!m) return name;
+      const date = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
+      return `Sicherung vom ${date.toLocaleString("de-DE", {
+        dateStyle: "medium",
+        timeStyle: "medium"
+      })}`;
+    };
+
+    select.innerHTML = names.length
+      ? names.map((name) => `<option value="${esc(name)}">${esc(label(name))}</option>`).join("")
+      : `<option value="">Noch keine Sicherungen</option>`;
+    select.disabled = !names.length;
+    $("backupLoad").disabled = !names.length;
+  }
+
+  async function checkServer() {
+    if (location.protocol !== "http:" && location.protocol !== "https:") return;
+    try {
+      const status = await api("status");
+      server.available = true;
+      server.configured = status.configured === true;
+      server.configInvalid = status.configInvalid === true;
+      server.https = status.https === true;
+      server.authenticated = status.authenticated === true;
+      server.writable = status.writable !== false;
+      server.svg = !(status.limits && status.limits.svg === false);
+      server.token = status.token || "";
+    } catch (err) {
+      // Kein PHP, kein Endpunkt oder ein Fehler: Der Editor bleibt beim Download.
+      server.available = false;
+    }
+    renderServer();
+    if (server.authenticated) loadBackups();
+  }
+
+  function expireSession() {
+    server.authenticated = false;
+    server.token = "";
+    renderServer();
+    serverMessage(
+      "warn",
+      "Die Anmeldung ist abgelaufen. Bitte neu anmelden – die Änderungen bleiben im Editor."
+    );
+  }
+
+  function toBase64(bytes) {
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(binary);
+  }
+
+  // Ein Logo hochladen; bei Namenskonflikt auf dem Server mit -2, -3 … erneut.
+  async function uploadLogo(path, file, removedParts) {
+    let current = path;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      try {
+        const body = await api("logo", {
+          name: current.split("/").pop(),
+          data: toBase64(file.bytes)
+        });
+        for (const part of body.removed || []) removedParts.add(part);
+        return current;
+      } catch (err) {
+        if (err.status !== 409 || !err.body || err.body.reason !== "exists") throw err;
+        const name = current.split("/").pop();
+        const dot = name.lastIndexOf(".");
+        const base = name.slice(0, dot).replace(/-\d+$/, "").slice(0, 76);
+        const next = `${L.CARD_LOGO_DIR}${base}-${attempt + 2}${name.slice(dot)}`;
+        renameAttachment(current, next);
+        current = next;
+      }
+    }
+    throw new Error(`Für „${path}“ ließ sich kein freier Dateiname finden.`);
+  }
+
+  async function saveToServer(force, retried) {
+    if (saving || L.validate(model).some((issue) => issue.level === "error")) return;
+
+    if (serverVersion === null && !force) {
+      const ok = window.confirm(
+        "Diese Konfiguration wurde nicht vom Server geladen. Die Fassung auf dem Server " +
+          "wird ersetzt (sie bleibt als Sicherung erhalten). Fortfahren?"
+      );
+      if (!ok) return;
+      force = true;
+    }
+
+    saving = true;
+    updateButtons();
+    serverMessage("warn", "Speichere …");
+
+    const sent = [];
+    const removedParts = new Set();
+    try {
+      // Logos einzeln: So bleibt jede Anfrage unter dem PHP-Limit des Servers.
+      for (const [path, file] of attachedLogos()) {
+        const stored = await uploadLogo(path, file, removedParts);
+        sent.push(stored);
+        logoFiles.delete(stored);
+        logoStatus.set(stored, "ok");
+      }
+
+      const yaml = L.toYaml(model);
+      const problem = yamlProblem(yaml);
+      if (problem) throw new Error(problem);
+
+      const body = await api("save", { yaml, base: serverVersion, force: force === true });
+      serverVersion = body.version;
+      dirty = false;
+      renderAll();
+
+      const parts = [body.unchanged ? "Keine Änderung – nichts zu speichern." : "Gespeichert."];
+      if (sent.length) parts.push(`${sent.length} Logo${sent.length === 1 ? "" : "s"} hochgeladen.`);
+      if (body.backup) parts.push("Die vorige Fassung liegt als Sicherung bereit.");
+      if (removedParts.size) {
+        parts.push(`Aus SVG-Logos entfernt (nicht nötig für die Anzeige): ${[...removedParts].join(", ")}.`);
+      }
+      serverMessage(removedParts.size ? "warn" : "ok", parts.join(" "));
+      loadBackups();
+      if (sent.length) checkServedLogo(sent[0]);
+    } catch (err) {
+      renderAll(); // hochgeladene Logos und umbenannte Pfade anzeigen
+      if (err.status === 401) {
+        expireSession();
+      } else if (err.status === 403 && err.body && err.body.reason === "token" && !retried) {
+        // In einem anderen Fenster neu angemeldet: neues Token holen, einmal wiederholen.
+        saving = false;
+        await checkServer();
+        if (server.authenticated) {
+          await saveToServer(force, true);
+          return;
+        }
+        expireSession();
+      } else if (err.status === 409 && err.body && "version" in err.body) {
+        serverMessage("error", err.message);
+        const overwrite = window.confirm(
+          "Jemand hat die Konfiguration auf dem Server inzwischen geändert. Trotzdem mit " +
+            "dieser Fassung überschreiben? Die andere Fassung bleibt als Sicherung erhalten.\n\n" +
+            "Abbrechen: nichts speichern. Tipp: Erst „Nur YAML herunterladen“, um die eigenen " +
+            "Änderungen zu behalten, dann „Vom Server laden“."
+        );
+        if (overwrite) {
+          saving = false;
+          await saveToServer(true, retried);
+          return;
+        }
+        serverMessage(
+          "error",
+          "Nicht gespeichert. Die eigenen Änderungen sind noch im Editor – erst herunterladen, " +
+            "dann „Vom Server laden“."
+        );
+      } else {
+        const done = sent.length ? ` (${sent.length} Logo(s) sind schon hochgeladen.)` : "";
+        serverMessage("error", `Nicht gespeichert: ${err.message}${done}`);
+      }
+    } finally {
+      saving = false;
+      updateButtons();
+    }
+  }
+
+  // Liefert der Server ein gerade gespeichertes Logo aus? Ein Fehler 500 heißt
+  // meist: Die .htaccess in custom_images/ ist auf diesem Server nicht erlaubt.
+  async function checkServedLogo(path) {
+    try {
+      const res = await fetch(path, { cache: "no-store" });
+      if (res.status >= 500) {
+        serverMessage(
+          "error",
+          "Der Webserver liefert die Logos nicht aus (Fehler " + res.status + "). Vermutlich " +
+            "erlaubt er die Datei custom_images/.htaccess nicht – bitte per FTP löschen."
+        );
+      }
+    } catch (err) {
+      /* offline o. Ä.: nichts zu melden */
+    }
+  }
+
+  $("setupForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const password = $("setupPassword").value;
+    if (password !== $("setupRepeat").value) {
+      serverMessage("error", "Die beiden Passwörter stimmen nicht überein.");
+      return;
+    }
+    // Wie der Server: mindestens 16 Zeichen, höchstens 72 Byte (bcrypt).
+    if ([...password].length < 16) {
+      serverMessage("error", "Das Passwort braucht mindestens 16 Zeichen.");
+      return;
+    }
+    if (new TextEncoder().encode(password).length > 72) {
+      serverMessage(
+        "error",
+        "Das Passwort ist zu lang (höchstens 72 Byte – Umlaute zählen doppelt, Emojis vierfach)."
+      );
+      return;
+    }
+    try {
+      const body = await api("hash", { password });
+      download(new Blob([body.file], { type: "application/x-php" }), "custom_editor.php");
+      $("setupPassword").value = "";
+      $("setupRepeat").value = "";
+      serverMessage(
+        "ok",
+        "custom_editor.php wurde heruntergeladen. Per FTP in denselben Ordner wie index.html " +
+          "legen und diese Seite neu laden."
+      );
+    } catch (err) {
+      serverMessage("error", err.message);
+    }
+  });
+
+  $("loginForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const field = $("loginPassword");
+    try {
+      const body = await api("login", { password: field.value });
+      field.value = "";
+      server.authenticated = true;
+      server.token = body.token;
+      serverMessage("", "");
+      await checkServer();
+    } catch (err) {
+      serverMessage("error", err.message);
+      field.select();
+    }
+  });
+
+  $("logoutButton").addEventListener("click", async () => {
+    try {
+      await api("logout");
+    } catch (err) {
+      /* abgelaufen ist auch abgemeldet */
+    }
+    server.authenticated = false;
+    server.token = "";
+    serverMessage("", "");
+    renderServer();
+  });
+
+  $("serverSave").addEventListener("click", () => saveToServer(false));
+
+  $("backupLoad").addEventListener("click", async () => {
+    const name = $("backupSelect").value;
+    if (!name || !confirmDiscard()) return;
+    try {
+      const body = await api("load", { backup: name });
+      if (loadText(body.yaml, name)) {
+        dirty = true; // noch nicht wiederhergestellt
+        serverMessage(
+          "ok",
+          "Sicherung in den Editor geladen. Zum Wiederherstellen „Auf dem Server speichern“."
+        );
+      }
+    } catch (err) {
+      if (err.status === 401) expireSession();
+      else serverMessage("error", err.message);
+    }
+  });
+
   /* ----------------------------------------------------------------- Start */
 
   renderAll();
 
-  // Auf einer ausgelieferten Instanz direkt das Beispiel anbieten.
+  // Auf einer ausgelieferten Instanz direkt die Konfiguration vom Server laden.
   if (location.protocol === "http:" || location.protocol === "https:") {
-    $("exampleButton").click();
+    checkServer().finally(loadFromServer);
   }
 })();

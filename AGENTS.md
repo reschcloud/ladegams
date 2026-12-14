@@ -12,18 +12,21 @@ deviations in [ADR 0006](docs/adr/0006-reschcloud-standard.md).
 
 LADEGAMS tells the drivers of a company fleet which of their charging cards to use at a
 given charging station. Self-hosted, one operator per installation, a handful of users per
-company, no accounts and no server-side code.
+company, no accounts. The app is static; the only server-side code is the optional editor
+endpoint `app/editor-api.php` (ADR 0007).
 
 Stack: static HTML, CSS and JavaScript; `custom_data.yaml` is parsed in the browser by the
 bundled js-yaml 4.1.1; the SUSE font is shipped; a service worker makes the app work
 offline. Deploy by copying `app/` to a web root – there is no build step, no dependency
-install and no test framework.
+install and no test framework. PHP (7.4+) is optional and only used to save from the
+editor.
 
 ## Commands
 
 ```sh
 # verify: run before finishing a change
 node scripts/check.js
+php scripts/check-php.php   # editor endpoint; needs the PHP CLI (CI runs it)
 
 # run locally (all paths are relative, no edits needed)
 python3 -m http.server 8000 --directory app
@@ -49,10 +52,15 @@ python3 -m http.server 8000 --directory app
   for pages and the YAML, stale-while-revalidate for everything else.
 - `app/version.js`, `app/update-check.js` – installed version and the daily release check.
 - `app/editor.html`, `app/editor.js`, `app/editor-lib.js` – configuration editor for
-  maintainers: forms for `custom_data.yaml`, live preview, export as YAML or as a ZIP with
-  `custom_data.yaml` and `custom_images/`. `editor-lib.js` holds the DOM-free logic (model,
+  maintainers: forms for `custom_data.yaml`, live preview, saving on the server through
+  `editor-api.php` or export as YAML or as a ZIP with `custom_data.yaml` and
+  `custom_images/`. `editor-lib.js` holds the DOM-free logic (model,
   YAML emitter, ZIP writer, validation) and is covered by `scripts/check.js`.
-- `scripts/` – `check.js` (verification), `release.sh`, `github-settings.sh`.
+- `app/editor-api.php` – optional save endpoint for the editor (ADR 0007): login with one
+  password per installation, writes `custom_data.yaml`, `custom_images/` and
+  `custom_backups/`. Covered by `scripts/check-php.php`.
+- `scripts/` – `check.js` and `check-php.php` (verification), `release.sh`,
+  `github-settings.sh`.
 
 ## Invariants and pitfalls
 
@@ -73,16 +81,34 @@ python3 -m http.server 8000 --directory app
 - Never give focus back to `#operatorSelect` after the dialog: iOS re-opens the native picker
   whenever a focused `<select>` regains focus. `openOperatorInfo` blurs the select before
   `showModal()`; `closeOperatorInfo` moves focus to `main` after a short delay.
-- The editor is a maintenance tool, not part of the app: keep `editor.*` out of
-  `PRECACHE_URLS` and `noindex`; the only entry point is the "Konfiguration" link in the
+- The editor is a maintenance tool, not part of the app: keep `editor.*` and
+  `editor-api.php` out of `PRECACHE_URLS` (the service worker never handles `.php`) and
+  `noindex`; the only entry point is the "Konfiguration" link in the
   info footer. Its YAML output must stay round-trip-stable — `scripts/check.js` parses
   `custom_data.yaml` through `editor-lib.js` and compares the result; keep that green when
   changing the emitter.
 - Logo handling in the editor: uploaded files are kept in memory, referenced as
-  `./custom_images/<name>` and exported together with the YAML as a store-only ZIP
-  (`editor-lib.js`, no dependency).
-- Preserve the deployed `custom_data.yaml` and `custom_images/` during upgrades – they are
-  the operator's data, not the project's.
+  `./custom_images/<name>` and either sent to `editor-api.php` or exported together with the
+  YAML as a store-only ZIP (`editor-lib.js`, no dependency).
+- Links from the configuration go through `safeLink` in `info.js` (absolute `https:`,
+  `http:`, `mailto:` only), logos through `localImage` in `app.js` (own origin only); text
+  from it is set with `textContent` or escaped. The editor checks that its YAML parses
+  again before every save or export – keep that when touching the emitter.
+- `editor-api.php` is the attack surface of an installation (ADR 0007). It writes only
+  `custom_data.yaml`, new files `custom_images/<name>.<png|jpg|jpeg|webp|svg>` with exactly
+  one dot (regexes end in `\z`, never `$`), `custom_images/.htaccess` and
+  `custom_backups/`; never a path or file type from the client, never over an existing
+  logo. Every request is a `POST` with `Content-Type: application/json` and
+  `X-Ladegams-Editor: 1`; changes need login, the session token and HTTPS (only `php -S`
+  is exempt, never 127.0.0.1). SVGs are parsed and rebuilt from the allowlists
+  `SVG_ELEMENTS`/`SVG_ATTRIBUTES` – extend those lists, never add a deny-list. Writes go
+  through a temporary file and `rename`, after a backup and a version check. Do not loosen
+  any of this without a new ADR; extend `scripts/check-php.php` with every change.
+- No first-visitor setup: the password hash lives in `custom_editor.php`, which the operator
+  uploads by FTP. The endpoint only computes its content.
+- Preserve the deployed `custom_data.yaml`, `custom_images/`, `custom_editor.php` and
+  `custom_backups/` during upgrades – they are the operator's data, not the project's, and
+  never in the repository or the release ZIP (`.gitignore`).
 - The browser loads nothing from third parties. The only outgoing request is the update check
   against `api.github.com`; it stays off-switchable and must not gain a payload.
 - Never commit secrets or real personal data. Operator configurations live in the deployed
@@ -90,10 +116,14 @@ python3 -m http.server 8000 --directory app
 
 ## Tests
 
-There is no test framework. `node scripts/check.js` is the whole verification: JavaScript
-syntax, the manifest, `custom_data.yaml` structure, unique operator IDs and the existence of
-every referenced logo (case-sensitive). CI runs it together with `reuse lint`, `shellcheck`
-and a gitleaks scan.
+There is no test framework. `node scripts/check.js` verifies JavaScript syntax, the
+manifest, `custom_data.yaml` structure, unique operator IDs and the existence of every
+referenced logo (case-sensitive). `php scripts/check-php.php` lints the PHP files and runs
+the editor endpoint on PHP's built-in server through setup, login, logo uploads and the SVG
+rebuild, saving, conflict, logout, lockout and a broken access file (about 15 s, because
+failed logins are slowed down). The SVG part needs the PHP extension `dom` (Fedora:
+`php-xml`); without it the test says so and checks only the refusal. CI runs
+both together with `reuse lint`, `shellcheck` and a gitleaks scan.
 
 Smoke test in a browser: serve a scratch copy of `app/`, check both recommendation cards and
 switching operators, open `info.html` for the `meta` fields and the version, then stop the

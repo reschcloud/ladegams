@@ -200,8 +200,8 @@
     for (const card of model.cards || []) {
       const key = anchors.get(card.key);
       lines.push(`  ${key}: &${key}`);
-      lines.push(`    name: ${scalar(card.name, 4)}`);
-      lines.push(`    logo: ${scalar(card.logo, 4)}`);
+      lines.push(`    name: ${scalar(card.name, 6)}`);
+      lines.push(`    logo: ${scalar(card.logo, 6)}`);
       lines.push(...mapping(card.extra, 4));
     }
 
@@ -245,13 +245,30 @@
     return result;
   }
 
+  // Zeichen, die YAML nicht roh in der Datei duldet (js-yaml bricht sonst das
+  // Laden der ganzen Datei ab). JSON.stringify maskiert nur \x00–\x1F.
+  const NON_PRINTABLE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\uFEFF\uFFFE\uFFFF]/;
+  const NON_PRINTABLE_ALL = new RegExp(NON_PRINTABLE.source, "g");
+
+  function quoted(text) {
+    return JSON.stringify(text).replace(
+      NON_PRINTABLE_ALL,
+      (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`
+    );
+  }
+
   // Einzelner Skalar: JSON-String ist gültiges YAML, mehrzeilig als Blocktext.
   // indent = Einrückung des Inhalts, wenn daraus ein Blocktext wird.
   function scalar(value, indent) {
     const text = str(value);
     if (text === "") return '""';
 
-    if (text.includes("\n")) {
+    // Blocktext nur, wenn er sicher lesbar bleibt: YAML leitet die Einrückung
+    // aus der ersten Zeile ab – beginnt sie mit Leerzeichen, wären die
+    // folgenden Zeilen "zu wenig eingerückt". Dann lieber in Anführungszeichen.
+    const blockSafe = !NON_PRINTABLE.test(text) && !/^\n*[ \t]/.test(text);
+
+    if (text.includes("\n") && blockSafe) {
       const body = text
         .replace(/\r\n/g, "\n")
         .replace(/[ \t]+$/gm, "")
@@ -265,7 +282,7 @@
         .join("\n")}`;
     }
 
-    return JSON.stringify(text);
+    return quoted(text);
   }
 
   function mapping(object, indent) {
@@ -327,8 +344,12 @@
       add("warn", "Allgemein", "Ohne Seitentitel zeigt die App „LADEGAMS.app“.");
     }
     for (const url of [meta.datenschutz_url, meta.impressum_url]) {
-      if (str(url).trim() && !/^https?:\/\//i.test(url)) {
-        add("warn", "Allgemein", `Link „${url}“ beginnt nicht mit http:// oder https://.`);
+      if (str(url).trim() && !/^(https?:\/\/|mailto:)/i.test(str(url).trim())) {
+        add(
+          "warn",
+          "Allgemein",
+          `Link „${url}“ beginnt nicht mit https://, http:// oder mailto: – die App zeigt ihn nicht an.`
+        );
       }
     }
 
@@ -337,6 +358,7 @@
       const where = `Ladekarte ${index + 1}`;
       if (!str(card.name).trim()) add("error", where, "Name fehlt.");
       if (!str(card.logo).trim()) add("warn", where, "Ohne Logo zeigt die Karte nur den Namen.");
+      else if (!isLocalPath(card.logo)) add("error", where, LOCAL_LOGO);
       else if (!isImagePath(card.logo)) {
         add("warn", where, `Logo „${card.logo}“ ist kein Pfad auf .svg, .png, .jpg oder .webp.`);
       }
@@ -356,7 +378,8 @@
       else if (ids.has(id)) add("error", where, `ID „${id}“ ist doppelt.`);
       ids.add(id);
 
-      if (str(op.logo).trim() && !isImagePath(op.logo)) {
+      if (str(op.logo).trim() && !isLocalPath(op.logo)) add("error", where, LOCAL_LOGO);
+      else if (str(op.logo).trim() && !isImagePath(op.logo)) {
         add("warn", where, `Logo „${op.logo}“ ist kein Pfad auf .svg, .png, .jpg oder .webp.`);
       }
 
@@ -377,6 +400,27 @@
     }
 
     return issues;
+  }
+
+  const LOCAL_LOGO =
+    "Logos müssen auf diesem Server liegen (z. B. ./custom_images/logo.png) – " +
+    "die App lädt nichts von fremden Servern.";
+
+  // Relativer Pfad auf diesem Server: kein Schema (https:, data: …), kein //host.
+  function isLocalPath(path) {
+    const text = str(path).trim();
+    return text !== "" && !/^([a-z][a-z0-9+.-]*:|\/\/|\\)/i.test(text) && !text.includes("\\");
+  }
+
+  // Neuer Kartenschlüssel, der weder vergeben ist noch in dieser Sitzung schon
+  // einmal vergeben war: Sonst zeigten Stationen, die auf eine gelöschte Karte
+  // verwiesen, plötzlich auf die neue.
+  function newCardKey(model, used) {
+    const taken = new Set((model.cards || []).map((card) => card.key));
+    for (const key of used || []) taken.add(key);
+    let n = (model.cards || []).length + 1;
+    while (taken.has(`karte${n}`)) n += 1;
+    return `karte${n}`;
   }
 
   function isImagePath(path) {
@@ -508,6 +552,8 @@
     validate,
     createZip,
     slugify,
-    isImagePath
+    isImagePath,
+    isLocalPath,
+    newCardKey
   };
 });

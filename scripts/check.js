@@ -189,6 +189,56 @@ if (data) {
     fail(`app/editor-lib.js: ${err.message}`);
   }
 
+  // Texte, an denen ein naiver YAML-Emitter scheitert: Leerzeichen am Anfang
+  // eines mehrzeiligen Texts, Steuerzeichen, Tabs, BOM. Die Datei muss danach
+  // ladbar bleiben, sonst zeigt die App allen nur die Fehlerkarte.
+  const tricky = [
+    "  Achtung\nNur werktags",
+    "\n  leere erste Zeile\nzweite",
+    "\tTab am Anfang\nzweite",
+    "0,45 \x80/kWh",
+    "Steuerzeichen \x7F\nzweite Zeile",
+    "﻿BOM",
+    "Emoji 🔋\nzweite Zeile",
+    "Doppelpunkt: # Raute & Stern * ! | > ' \" ---"
+  ];
+  for (const text of tricky) {
+    const model = editorLib.emptyModel();
+    model.cards.push({ key: "karte1", name: text, logo: "", extra: {} });
+    model.operators.push({
+      id: "s1",
+      name: text,
+      logo: "",
+      operator_info: text,
+      preferred: { card: "karte1", price: text, info: text },
+      fallback: { card: "", price: "", info: "" },
+      extra: {}
+    });
+    try {
+      const back = jsyaml.load(editorLib.toYaml(model));
+      const expected = text.replace(/[ \t]+$/gm, "").replace(/\n+$/, "");
+      const got = back.operators[0].operator_info;
+      if (got !== text && got !== expected) {
+        fail(`app/editor-lib.js: Text ${JSON.stringify(text)} kommt als ${JSON.stringify(got)} zurück`);
+      }
+    } catch (err) {
+      fail(`app/editor-lib.js: Text ${JSON.stringify(text)} ergibt ungültiges YAML – ${err.message}`);
+    }
+  }
+
+  for (const [logo, local] of [
+    ["./custom_images/a.png", true],
+    ["custom_images/a.svg", true],
+    ["//tracker.example/a.png", false],
+    ["https://tracker.example/a.png", false],
+    ["data:image/png;base64,AAAA", false],
+    ["\\\\server\\a.png", false]
+  ]) {
+    if (editorLib.isLocalPath(logo) !== local) {
+      fail(`app/editor-lib.js: isLocalPath(${JSON.stringify(logo)}) sollte ${local} sein`);
+    }
+  }
+
   const issues = editorLib.validate(editorLib.toModel(data));
   for (const issue of issues) {
     if (issue.level === "error") {

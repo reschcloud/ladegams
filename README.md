@@ -12,7 +12,8 @@ Build-Schritt, offline nutzbar.
 ## Schnellstart
 
 Du brauchst nur einen Webserver, der statische Dateien ausliefert (Apache, nginx, Caddy …) –
-kein PHP, keine Datenbank, kein Docker.
+keine Datenbank, kein Docker. PHP ist optional: Läuft es, speichert der Editor die
+Konfiguration direkt auf dem Server (siehe [Auf dem Server speichern](#auf-dem-server-speichern)).
 
 ```sh
 curl -fsSL https://github.com/reschcloud/ladegams/releases/latest/download/ladegams.zip -o ladegams.zip
@@ -35,7 +36,9 @@ unzip -o ladegams.zip -d /pfad/zum/webroot
 
 > [!IMPORTANT]
 > Vorher `custom_data.yaml` und `custom_images/` sichern und danach zurückkopieren – im ZIP
-> liegen Beispieldaten, die die eigene Konfiguration überschreiben.
+> liegen Beispieldaten, die die eigene Konfiguration überschreiben. `custom_editor.php` und
+> `custom_backups/` (Zugang und Sicherungen des Editors) sind nicht im ZIP und bleiben
+> unberührt.
 
 Was beim Update zu beachten ist, steht in den Release-Notes des jeweiligen Releases. Die App
 meldet neue Versionen selbst (siehe [Betrieb](#betrieb)); ein Zurückrollen gibt es nicht
@@ -46,7 +49,8 @@ automatisch, die vorherigen Dateien also vor dem Update kopieren.
 - **Zwei Empfehlungen pro Ladestation:** die bevorzugte Ladekarte und eine Alternative, je
   mit Preis und kurzen Hinweisen (z. B. Abrechnung nach Zeit, Blockiergebühr).
 - **Pflege ohne Werkzeug:** Karten, Betreiber, Preise und Texte stehen in einer YAML-Datei,
-  die sich mit jedem Texteditor bearbeiten lässt.
+  die sich im eingebauten Editor oder mit jedem Texteditor bearbeiten lässt. Mit PHP auf dem
+  Server speichert der Editor direkt, passwortgeschützt und mit Sicherungen.
 - **Installierbar als App:** Die Seite lässt sich auf dem Home-Bildschirm ablegen und
   startet dann im Vollbild – am iPhone über Safari, am Android-Gerät über Chrome.
 - **Offline nutzbar:** App, Schriften, Konfiguration und Logos liegen nach dem ersten Aufruf
@@ -101,7 +105,7 @@ Wer die Datei nicht von Hand schreiben will: auf der Info-Seite unten auf „Kon
 tippen oder direkt `https://<server>/editor.html` öffnen. Der Editor liest die vorhandene
 `custom_data.yaml` (oder das Beispiel), bietet Formulare für Allgemein, Ladekarten und
 Ladestationen, prüft Pflichtfelder und doppelte IDs und zeigt eine Vorschau der Karten.
-Alles läuft im Browser – der Editor ändert nichts auf dem Server.
+Gespeichert wird entweder direkt auf dem Server (mit PHP, siehe unten) oder als Download.
 
 ![Editor mit Formularen für Allgemein und Ladekarten](docs/screenshots/editor.png)
 
@@ -113,11 +117,54 @@ Alles läuft im Browser – der Editor ändert nichts auf dem Server.
 - **Logos:** Über „Logo-Datei …“ lässt sich je Karte und Ladestation ein Bild auswählen. Der
   Editor legt es unter `custom_images/` ab und trägt den Pfad ein. „Logos prüfen“ meldet,
   welche Pfade auf dem Server fehlen.
-- **Speichern:** „ZIP herunterladen“ liefert `custom_data.yaml` und `custom_images/`
+- **Herunterladen:** „ZIP herunterladen“ liefert `custom_data.yaml` und `custom_images/`
   zusammen – im Webroot entpacken, fertig. Ohne hochgeladene Logos genügt „Nur YAML
-  herunterladen“.
+  herunterladen“. Logos sind PNG, JPG, WebP oder SVG bis 2 MB.
 - **Grenzen:** Kommentare der Originaldatei gehen beim Speichern verloren, unbekannte Felder
   bleiben erhalten. Die Seite ist auf `noindex` gesetzt und nicht Teil der App.
+
+### Auf dem Server speichern
+
+Läuft auf dem Webserver PHP (ab 7.4, auf üblichem Webhosting praktisch immer), erscheint im
+Editor der Bereich „Auf dem Server speichern“. Die App selbst bleibt statisch; nur
+`editor-api.php` läuft auf dem Server und schreibt ausschließlich `custom_data.yaml`,
+Logos in `custom_images/` und Sicherungen in `custom_backups/`.
+
+1. `https://<server>/editor.html` öffnen, im Bereich „Auf dem Server speichern“ ein Passwort
+   (mindestens 16 Zeichen) festlegen und „Zugangsdatei erzeugen“ wählen.
+2. Die heruntergeladene `custom_editor.php` per FTP in denselben Ordner wie `index.html`
+   legen. Sie enthält nur einen Hash des Passworts. Dass sie per FTP kommt, ist Absicht:
+   So kann niemand ohne Zugriff auf den Server den Zugang einrichten.
+3. Seite neu laden, anmelden, bearbeiten, „Auf dem Server speichern“.
+
+- **Voraussetzungen:** HTTPS (zum Testen genügt `php -S`) und Schreibrechte des Webservers auf
+  den App-Ordner und `custom_images/`. Fehlen sie, sagt der Editor das. Für SVG-Logos braucht
+  PHP die Erweiterung `dom` (auf Webhosting Standard); ohne sie gehen nur PNG, JPG und WebP.
+- **Logos:** werden einzeln hochgeladen und nie überschrieben – auch keine, die per FTP
+  abgelegt wurden. Gibt es den Namen schon, bekommt das neue Logo `-2`, `-3` … angehängt.
+  Die Endung richtet sich nach dem Inhalt. SVGs baut der Server aus einer Liste erlaubter
+  Elemente neu auf; Skripte, Animationen und Ähnliches fallen dabei weg, SVGs mit Verweisen
+  auf fremde Server lehnt er ab. Der Ordner fasst höchstens 300 Dateien bzw. 50 MB.
+- **Sicherungen:** Jedes Speichern mit Änderung legt die vorige Fassung in `custom_backups/` ab
+  (die letzten 20, keine doppelten). „Sicherung in den Editor laden“ holt eine zurück;
+  gespeichert wird sie wie jede andere Änderung. Logos werden nicht gesichert, aber auch nie
+  überschrieben.
+- **Ungespeichertes:** Vor dem Verlassen, Neuladen oder Laden einer anderen Fassung fragt der
+  Editor nach, wenn noch Änderungen offen sind.
+- **Gleichzeitig bearbeiten:** Hat jemand anderes inzwischen gespeichert, fragt der Editor
+  nach, bevor er überschreibt.
+- **Passwort vergessen oder ändern:** Datei `custom_editor.php` löschen, Seite neu laden und
+  eine neue erzeugen. Alle Anmeldungen enden damit.
+- **Schutz:** Nach zehn Fehlversuchen ist die Anmeldung für 15 Minuten gesperrt – für alle,
+  auch für dich; FTP und die App bleiben davon unberührt. In `custom_images/` legt der
+  Server eine `.htaccess` ab, die Logos bei direktem Aufruf nur als Bild ausliefert (Apache;
+  meldet der Editor danach einen Fehler 500, diese Datei per FTP löschen).
+- **Abschalten:** `custom_editor.php` löschen – oder `editor-api.php`, dann bleibt nur der
+  Download.
+- **Ohne PHP** (nginx, Caddy, reiner Datei-Server) bleibt der Bereich ausgeblendet. Dort
+  keine `custom_editor.php` ablegen: Ohne PHP würde sie als Text ausgeliefert.
+
+Die Abwägung dahinter steht in [ADR 0007](docs/adr/0007-editor-save-endpoint.md).
 
 ## Betrieb
 

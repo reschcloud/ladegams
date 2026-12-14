@@ -18,6 +18,15 @@ jobs:
       - name: JavaScript, manifest and custom_data.yaml
         run: node scripts/check.js
 
+  php:
+    name: Editor endpoint (PHP)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # ubuntu-latest ships the PHP CLI; the test needs nothing else.
+      - name: php scripts/check-php.php
+        run: php scripts/check-php.php
+
   licensing:
     name: REUSE / licensing
     runs-on: ubuntu-latest

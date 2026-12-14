@@ -198,6 +198,9 @@ self.addEventListener("fetch", (event) => {
   }
   if (url.origin !== self.location.origin) return;
 
+  // Der Speicher-Endpunkt des Editors (editor-api.php) wird nie zwischengespeichert.
+  if (url.pathname.endsWith(".php")) return;
+
   if (request.mode === "navigate") {
     event.respondWith(handleNavigation(event, request, url));
     return;

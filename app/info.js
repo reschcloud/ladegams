@@ -3,6 +3,20 @@
  * SPDX-License-Identifier: EUPL-1.2
  */
 
+// Nur absolute Web- und Mail-Links übernehmen; "javascript:" und Ähnliches
+// würden sonst beim Antippen im Kontext der App ausgeführt, und ein relativer
+// Pfad könnte auf eine Datei dieses Servers zeigen.
+function safeLink(value) {
+  const text = String(value || "").trim();
+  if (!/^(https?:\/\/|mailto:)/i.test(text)) return "";
+  try {
+    const url = new URL(text, document.baseURI);
+    return ["https:", "http:", "mailto:"].includes(url.protocol) ? url.href : "";
+  } catch (err) {
+    return "";
+  }
+}
+
 function renderParagraphs(containerEl, text) {
   containerEl.innerHTML = "";
 
@@ -51,8 +65,8 @@ async function loadInfoFromYaml() {
     renderParagraphs(elInfoText, meta.info_page_text || "");
 
     // Footer-Links (nur anzeigen, wenn befüllt)
-    const ds = (meta.info_page_datenschutz_url || "").trim();
-    const im = (meta.info_page_impressum_url || "").trim();
+    const ds = safeLink(meta.info_page_datenschutz_url);
+    const im = safeLink(meta.info_page_impressum_url);
 
     let shown = 0;
 
@@ -138,7 +152,7 @@ function setUpUpdateCheck() {
   const showHint = (update) => {
     pending = update;
     link.textContent = `Version ${update.version} ist verfügbar`;
-    link.href = update.url || "#";
+    link.href = safeLink(update.url) || "#";
     if (versionLabel) versionLabel.textContent = update.version;
     hint.classList.remove("hidden");
     dot.classList.remove("hidden");

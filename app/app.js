@@ -36,11 +36,24 @@ function escapeHtml(s) {
     .replaceAll("'", "&#039;");
 }
 
+// Logos nur vom eigenen Server: Die App lädt nichts von Dritten, auch wenn die
+// Konfiguration eine fremde Adresse enthält.
+function localImage(path) {
+  const text = String(path || "").trim();
+  if (!text) return "";
+  try {
+    const url = new URL(text, document.baseURI);
+    return url.origin === location.origin ? url.href : "";
+  } catch (err) {
+    return "";
+  }
+}
+
 function renderCard(card, priceText = "", infoText = "") {
   if (!card) return `<div class="muted">-</div>`;
 
   const name = escapeHtml(card.name);
-  const logo = escapeHtml(card.logo || "");
+  const logo = escapeHtml(localImage(card.logo));
 
   const logoImg = logo
     ? `<img class="logo" src="${logo}" alt="${name} Logo">`
@@ -94,8 +107,9 @@ function setOperatorHeader(operator) {
   }
 
   // FALL 1: Logo existiert -> versuchen zu laden
-  if (operator.logo && String(operator.logo).trim() !== "") {
-    elOperatorLogo.src = operator.logo;
+  const logo = localImage(operator.logo);
+  if (logo) {
+    elOperatorLogo.src = logo;
     elOperatorLogo.alt = `${name} Logo`;
 
     elOperatorLogo.onload = () => {
@@ -139,8 +153,9 @@ function openOperatorInfo(operator) {
   elInfoDialogTitle.textContent = operator.name || "";
   elInfoDialogText.textContent = text;
 
-  if (operator.logo) {
-    elInfoDialogLogo.src = operator.logo;
+  const logo = localImage(operator.logo);
+  if (logo) {
+    elInfoDialogLogo.src = logo;
     elInfoDialogLogo.alt = `${operator.name} Logo`;
     elInfoDialogLogo.classList.remove("hidden");
   } else {
