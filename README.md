@@ -115,9 +115,14 @@ tippen oder direkt `https://<server>/editor.html` öffnen. Der Editor liest die 
 Ladestationen, prüft Pflichtfelder und doppelte IDs und zeigt eine Vorschau der Karten.
 Gespeichert wird entweder direkt auf dem Server (mit PHP, siehe unten) oder als Download.
 
-![Editor mit Formularen für Allgemein und Ladekarten](docs/screenshots/editor.png)
+![Editor: links Allgemein, Ladekarten und Ladestationen, rechts Prüfung, Speichern, Herunterladen und Vorschau](docs/screenshots/editor.png)
 
-- **Karten tauschen:** „⇄ Empfohlene und alternative Karte tauschen“ dreht je Ladestation
+- **Aufbau:** Auf breiten Bildschirmen links die Formulare, rechts mitlaufend Prüfung,
+  Speichern, Herunterladen und die Vorschau – sie zeigt die gerade geöffnete Ladestation.
+  Es ist immer nur eine Ladestation aufgeklappt; Karten stehen kompakt in einer Zeile.
+- **Ohne Maus:** Alles geht per Tastatur; Prüfergebnis, Speichern und Verschieben werden für
+  Screenreader angesagt.
+- **Karten tauschen:** „⇄“ zwischen empfohlener und alternativer Karte dreht je Ladestation
   beide Zuordnungen samt Preis und Hinweis.
 - **Mehrzeilig:** Betreiber-Info, Preise und die Hinweise der Karten sind Textfelder mit
   Zeilenumbrüchen; sie landen als Blocktext in der YAML und erscheinen in der App wie
@@ -125,9 +130,8 @@ Gespeichert wird entweder direkt auf dem Server (mit PHP, siehe unten) oder als 
 - **Logos:** Über „Logo-Datei …“ lässt sich je Karte und Ladestation ein Bild auswählen. Der
   Editor legt es unter `custom_images/` ab und trägt den Pfad ein. „Logos prüfen“ meldet,
   welche Pfade auf dem Server fehlen.
-- **Herunterladen:** „ZIP herunterladen“ liefert `custom_data.yaml` und `custom_images/`
-  zusammen – im Webroot entpacken, fertig. Ohne hochgeladene Logos genügt „Nur YAML
-  herunterladen“. Logos sind PNG, JPG, WebP oder SVG bis 2 MB (weniger, wenn PHP auf dem
+- **Herunterladen:** „ZIP“ liefert `custom_data.yaml` und `custom_images/` zusammen – im
+  Webroot entpacken, fertig. Ohne hochgeladene Logos genügt „YAML“. Logos sind PNG, JPG, WebP oder SVG bis 2 MB (weniger, wenn PHP auf dem
   Server weniger annimmt). SVGs baut schon der Editor aus einer Liste erlaubter Elemente
   neu auf, auch für das ZIP.
 - **Grenzen:** Kommentare der Originaldatei gehen beim Speichern verloren, unbekannte Felder

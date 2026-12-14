@@ -78,9 +78,12 @@
   function logoSrc(path) {
     const file = logoFiles.get(path);
     if (!file) return L.isLocalPath(path) ? path : "";
-    const url = URL.createObjectURL(new Blob([file.bytes]));
-    previewUrls.push(url);
-    return url;
+    // Eine Objekt-URL je angehängter Datei – Vorschau und Listen teilen sie.
+    if (!file.url) {
+      file.url = URL.createObjectURL(new Blob([file.bytes], file.type ? { type: file.type } : {}));
+      previewUrls.push(file.url);
+    }
+    return file.url;
   }
 
   const LOGO_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp", ".svg"];
@@ -251,13 +254,14 @@
           ? "auf dem Server nicht gefunden"
           : "";
 
+    // Ein echter Button öffnet die (unsichtbare) Dateiauswahl – so geht es auch
+    // mit der Tastatur.
     return `
       <div class="ed-row ed-row--wrap ed-logo">
-        <label class="ed-button ed-button--small">
-          <input type="file" accept="${LOGO_EXTENSIONS.join(",")}"
-                 data-logo="${kind}" data-index="${index}" hidden>
-          Logo-Datei …
-        </label>
+        <input type="file" class="sr-only" tabindex="-1" aria-hidden="true"
+               accept="${LOGO_EXTENSIONS.join(",")}" data-logo="${kind}" data-index="${index}">
+        <button type="button" class="ed-button ed-button--small" data-action="logo-pick"
+                data-kind="${kind}" data-index="${index}">Logo-Datei …</button>
         <span class="ed-fileinfo ${status === "missing" ? "ed-fileinfo--bad" : ""}">${note}</span>
         ${file
           ? `<button type="button" class="ed-button ed-button--small ed-button--ghost"
@@ -269,19 +273,40 @@
     `;
   }
 
-  function itemHead(kind, index, title, subtitle, open) {
+  // Kleines Logo in der Zeile: erkennt man schneller als jeden Pfad.
+  function thumb(path) {
+    const src = path ? logoSrc(path) : "";
+    if (!src) return `<span class="ed-thumb ed-thumb--empty" aria-hidden="true"></span>`;
+    return `<img class="ed-thumb" src="${esc(src)}" alt="">`;
+  }
+
+  // Kopfzeile eines Eintrags. toggle = false: ohne Auf-/Zuklappen (Karten).
+  function itemHead(kind, index, count, title, subtitle, logo, open, toggle) {
+    const name = esc(title);
+    const label = toggle
+      ? `<button type="button" class="ed-item-toggle" data-action="toggle-${kind}"
+                data-index="${index}" aria-expanded="${open ? "true" : "false"}">
+          ${thumb(logo)}
+          <span class="ed-item-text">
+            <span class="ed-item-title">${name}</span>
+            <span class="ed-item-sub">${esc(subtitle)}</span>
+          </span>
+          <span class="ed-item-chevron" aria-hidden="true">${open ? "▾" : "▸"}</span>
+        </button>`
+      : `<div class="ed-item-toggle ed-item-toggle--static">
+          ${thumb(logo)}
+          <span class="ed-item-text"><span class="ed-item-title">${name}</span></span>
+        </div>`;
     return `
       <div class="ed-item-head">
-        <button type="button" class="ed-item-toggle" data-action="toggle-${kind}"
-                data-index="${index}" aria-expanded="${open ? "true" : "false"}">
-          <span class="ed-item-chevron">${open ? "▾" : "▸"}</span>
-          <span class="ed-item-title">${esc(title)}</span>
-          <span class="ed-item-sub">${esc(subtitle)}</span>
-        </button>
+        ${label}
         <div class="ed-item-actions">
-          <button type="button" data-action="${kind}-up" data-index="${index}" title="nach oben">↑</button>
-          <button type="button" data-action="${kind}-down" data-index="${index}" title="nach unten">↓</button>
-          <button type="button" data-action="${kind}-remove" data-index="${index}" title="löschen">✕</button>
+          <button type="button" data-action="${kind}-up" data-index="${index}"
+                  aria-label="„${name}“ nach oben"${index === 0 ? " disabled" : ""}><span aria-hidden="true">↑</span></button>
+          <button type="button" data-action="${kind}-down" data-index="${index}"
+                  aria-label="„${name}“ nach unten"${index === count - 1 ? " disabled" : ""}><span aria-hidden="true">↓</span></button>
+          <button type="button" class="ed-remove" data-action="${kind}-remove" data-index="${index}"
+                  aria-label="„${name}“ löschen"><span aria-hidden="true">✕</span></button>
         </div>
       </div>
     `;
@@ -290,19 +315,22 @@
   function renderCards() {
     const list = $("cardsList");
     if (!model.cards.length) {
-      list.innerHTML = `<p class="ed-empty">Noch keine Karte angelegt.</p>`;
+      list.innerHTML = `
+        <div class="ed-empty">
+          <p>Noch keine Karte.</p>
+          <button type="button" class="ed-button ed-button--small" data-action="add-card">+ Karte anlegen</button>
+        </div>`;
       return;
     }
 
     list.innerHTML = model.cards
       .map((card, index) => {
-        const open = card._open !== false;
-        const subtitle = card.logo ? card.logo : "kein Logo";
+        const title = card.name || `Karte ${index + 1}`;
         return `
-      <div class="ed-item${open ? " ed-item--open" : ""}">
-        ${itemHead("card", index, card.name || `Karte ${index + 1}`, subtitle, open)}
-        <div class="ed-item-body${open ? "" : " hidden"}">
-          <div class="ed-grid">
+      <div class="ed-item ed-item--card">
+        ${itemHead("card", index, model.cards.length, title, "", card.logo, true, false)}
+        <div class="ed-item-body">
+          <div class="ed-grid ed-grid--card">
             <label class="ed-field">
               <span>Name</span>
               <input type="text" data-bind="cards.${index}.name" value="${esc(card.name)}">
@@ -312,8 +340,8 @@
               <input type="text" data-bind="cards.${index}.logo" value="${esc(card.logo)}"
                      placeholder="./custom_images/karte.svg">
             </label>
+            ${logoRow("cards", index, card.logo)}
           </div>
-          ${logoRow("cards", index, card.logo)}
         </div>
       </div>
     `;
@@ -333,26 +361,56 @@
     return options.join("");
   }
 
+  function slotFields(index, which, label, slot) {
+    return `
+        <fieldset class="ed-slot">
+          <legend>${label}</legend>
+          <label class="ed-field">
+            <span>Karte</span>
+            <select data-bind="operators.${index}.${which}.card">
+              ${cardOptions(slot.card)}
+            </select>
+          </label>
+          <label class="ed-field">
+            <span>Preis</span>
+            <textarea rows="1" data-bind="operators.${index}.${which}.price"
+                      placeholder="z. B. 0,45 €/kWh">${esc(slot.price)}</textarea>
+          </label>
+          <label class="ed-field">
+            <span>Hinweis</span>
+            <textarea rows="2" data-bind="operators.${index}.${which}.info">${esc(slot.info)}</textarea>
+          </label>
+        </fieldset>`;
+  }
+
+  function operatorSubtitle(op) {
+    return [op.preferred.card, op.fallback.card]
+      .map((key) => {
+        const card = model.cards.find((entry) => entry.key === key);
+        return card ? card.name || card.key : "—";
+      })
+      .join(" / ");
+  }
+
   function renderOperators() {
     const list = $("operatorsList");
     if (!model.operators.length) {
-      list.innerHTML = `<p class="ed-empty">Noch keine Ladestation angelegt.</p>`;
+      list.innerHTML = `
+        <div class="ed-empty">
+          <p>Noch keine Ladestation.</p>
+          <button type="button" class="ed-button ed-button--small" data-action="add-operator">+ Ladestation anlegen</button>
+        </div>`;
       return;
     }
 
     list.innerHTML = model.operators
       .map((op, index) => {
         const open = op._open === true;
-        const cards = [op.preferred.card, op.fallback.card]
-          .map((key) => {
-            const card = model.cards.find((entry) => entry.key === key);
-            return card ? card.name || card.key : "—";
-          })
-          .join(" / ");
+        const title = op.name || `Ladestation ${index + 1}`;
 
         return `
       <div class="ed-item${open ? " ed-item--open" : ""}">
-        ${itemHead("op", index, op.name || `Ladestation ${index + 1}`, cards, open)}
+        ${itemHead("op", index, model.operators.length, title, operatorSubtitle(op), op.logo, open, true)}
         <div class="ed-item-body${open ? "" : " hidden"}">
 
         <div class="ed-grid">
@@ -361,78 +419,37 @@
             <input type="text" data-bind="operators.${index}.name" value="${esc(op.name)}">
           </label>
           <label class="ed-field">
-            <span>ID (intern, eindeutig)</span>
-            <input type="text" data-bind="operators.${index}.id" value="${esc(op.id)}">
+            <span>ID</span>
+            <input type="text" data-bind="operators.${index}.id" value="${esc(op.id)}"
+                   aria-describedby="opIdNote${index}">
+            <small class="ed-note" id="opIdNote${index}">Intern, muss eindeutig sein.</small>
           </label>
         </div>
 
         <div class="ed-grid">
+          <div>
+            <label class="ed-field">
+              <span>Logo-Pfad</span>
+              <input type="text" data-bind="operators.${index}.logo" value="${esc(op.logo)}"
+                     placeholder="./custom_images/betreiber.svg">
+            </label>
+            ${logoRow("operators", index, op.logo)}
+          </div>
           <label class="ed-field">
-            <span>Logo-Pfad</span>
-            <input type="text" data-bind="operators.${index}.logo" value="${esc(op.logo)}"
-                   placeholder="./custom_images/betreiber.svg">
-          </label>
-          <label class="ed-field">
-            <span>Betreiber-Info (erscheint als Hinweis)</span>
+            <span>Betreiber-Info</span>
             <textarea rows="3" data-bind="operators.${index}.operator_info"
-                      placeholder="Zeilenumbrüche sind möglich">${esc(op.operator_info)}</textarea>
+                      placeholder="optional – erscheint beim Auswählen und muss bestätigt werden">${esc(op.operator_info)}</textarea>
           </label>
         </div>
-        ${logoRow("operators", index, op.logo)}
 
-        <div class="ed-row ed-row--wrap ed-swap">
-          <button type="button" class="ed-button ed-button--small ed-button--ghost"
-                  data-action="op-swap" data-index="${index}">
-            ⇄ Empfohlene und alternative Karte tauschen
+        <div class="ed-slots">
+          ${slotFields(index, "preferred", "Empfohlene Karte", op.preferred)}
+          <button type="button" class="ed-swap" data-action="op-swap" data-index="${index}"
+                  aria-label="Empfohlene und alternative Karte tauschen" title="Tauschen">
+            <span aria-hidden="true">⇄</span>
           </button>
+          ${slotFields(index, "fallback", "Alternative", op.fallback)}
         </div>
-
-        <fieldset class="ed-slot">
-          <legend>Empfohlene Karte</legend>
-          <div class="ed-grid ed-grid--3">
-            <label class="ed-field">
-              <span>Karte</span>
-              <select data-bind="operators.${index}.preferred.card">
-                ${cardOptions(op.preferred.card)}
-              </select>
-            </label>
-            <label class="ed-field">
-              <span>Preis</span>
-              <textarea rows="2" data-bind="operators.${index}.preferred.price"
-                        placeholder="0,45 €/kWh">${esc(op.preferred.price)}</textarea>
-            </label>
-            <label class="ed-field">
-              <span>Hinweis</span>
-              <textarea rows="2" data-bind="operators.${index}.preferred.info">${esc(
-                op.preferred.info
-              )}</textarea>
-            </label>
-          </div>
-        </fieldset>
-
-        <fieldset class="ed-slot">
-          <legend>Alternative</legend>
-          <div class="ed-grid ed-grid--3">
-            <label class="ed-field">
-              <span>Karte</span>
-              <select data-bind="operators.${index}.fallback.card">
-                ${cardOptions(op.fallback.card)}
-              </select>
-            </label>
-            <label class="ed-field">
-              <span>Preis</span>
-              <textarea rows="2" data-bind="operators.${index}.fallback.price">${esc(
-                op.fallback.price
-              )}</textarea>
-            </label>
-            <label class="ed-field">
-              <span>Hinweis</span>
-              <textarea rows="2" data-bind="operators.${index}.fallback.info">${esc(
-                op.fallback.info
-              )}</textarea>
-            </label>
-          </div>
-        </fieldset>
 
         </div>
       </div>
@@ -482,7 +499,6 @@
   }
 
   function renderPreview() {
-    releasePreviewUrls();
     const box = $("previewBox");
     const op = model.operators[previewIndex];
 
@@ -526,27 +542,62 @@
     const errors = issues.filter((issue) => issue.level === "error").length;
     const warnings = issues.length - errors;
 
+    announceIssues(loadError ? errors + 1 : errors, warnings);
+
     if (!loadError && !issues.length) {
-      box.classList.add("hidden");
-      box.innerHTML = "";
+      box.innerHTML = `<div class="ed-issue ed-issue--ok">Keine Probleme gefunden.</div>`;
       return;
     }
 
+    // Schwere auch als Wort, nicht nur als Farbe.
+    const word = (level) => (level === "error" ? "Fehler" : "Hinweis");
     const rows = [];
     if (loadError) {
-      rows.push(`<div class="ed-issue ed-issue--error">${esc(loadError)}</div>`);
+      rows.push(`<li class="ed-issue ed-issue--error"><span class="ed-issue-kind">Fehler</span> ${esc(loadError)}</li>`);
     }
     for (const issue of issues) {
       rows.push(
-        `<div class="ed-issue ed-issue--${issue.level}">` +
-          `<strong>${esc(issue.where)}:</strong> ${esc(issue.message)}</div>`
+        `<li class="ed-issue ed-issue--${issue.level}"><span class="ed-issue-kind">${word(issue.level)}</span> ` +
+          `<strong>${esc(issue.where)}:</strong> ${esc(issue.message)}</li>`
       );
     }
 
-    box.classList.remove("hidden");
+    const total = loadError ? errors + 1 : errors;
     box.innerHTML =
-      `<div class="ed-issue-head">${errors} Fehler, ${warnings} Hinweise</div>` +
-      rows.join("");
+      `<div class="ed-issue-head">${total} Fehler, ${warnings} Hinweise</div>` +
+      `<ul class="ed-issue-list">${rows.join("")}</ul>`;
+  }
+
+  // Prüfergebnis ansagen – nur wenn sich die Zahlen ändern, und erst wenn das
+  // Tippen kurz ruht (refresh() läuft bei jedem Tastendruck).
+  let issueTimer = null;
+  let issueSpoken = "";
+  function announceIssues(errors, warnings) {
+    const text = errors || warnings ? `${errors} Fehler, ${warnings} Hinweise` : "Keine Probleme";
+    clearTimeout(issueTimer);
+    issueTimer = setTimeout(() => {
+      if (text === issueSpoken) return;
+      issueSpoken = text;
+      $("issueStatus").textContent = text;
+    }, 900);
+  }
+
+  function announce(text) {
+    $("liveStatus").textContent = "";
+    setTimeout(() => {
+      $("liveStatus").textContent = text;
+    }, 50);
+  }
+
+  // Nach dem Neuaufbau einer Liste den Fokus wieder an die passende Stelle setzen.
+  function focusAfterRender(selectors) {
+    for (const selector of selectors) {
+      const element = document.querySelector(selector);
+      if (element && !element.disabled) {
+        element.focus();
+        return;
+      }
+    }
   }
 
   function renderYaml() {
@@ -563,14 +614,25 @@
     $("downloadYaml").disabled = errors;
     $("downloadZip").disabled = errors || !withLogos;
     $("downloadZip").textContent = withLogos
-      ? `ZIP herunterladen (${logoCount} Logo${logoCount === 1 ? "" : "s"})`
-      : "ZIP herunterladen";
+      ? `ZIP (${logoCount} Logo${logoCount === 1 ? "" : "s"})`
+      : "ZIP";
+
+    // Genau ein gefüllter Knopf: mit eingerichtetem Server das Speichern dort,
+    // sonst der Download.
+    const serverMode = server.available && server.https && server.configured;
+    $("downloadZip").classList.toggle("ed-button--primary", !serverMode && withLogos);
+    $("downloadYaml").classList.toggle("ed-button--primary", !serverMode && !withLogos);
 
     $("saveHint").innerHTML = withLogos
-      ? `Das ZIP enthält <code>custom_data.yaml</code> und ${logoCount} Logo-Datei(en) ` +
-        `unter <code>custom_images/</code>.`
-      : `Ohne hochgeladene Logos entsteht nur die YAML-Datei. Mit Logos entsteht ein ZIP, ` +
-        `das <code>custom_data.yaml</code> und <code>custom_images/</code> zusammen enthält.`;
+      ? `ZIP mit <code>custom_data.yaml</code> und ${logoCount} Logo-Datei(en) für ` +
+        `<code>custom_images/</code> – im Webroot entpacken.`
+      : `<code>custom_data.yaml</code> neben <code>index.html</code> legen. Ein ZIP gibt es, ` +
+        `sobald Logos angehängt sind.`;
+    showDirty();
+  }
+
+  function showDirty() {
+    document.querySelectorAll("[data-dirty]").forEach((note) => note.classList.toggle("hidden", !dirty));
   }
 
   function renderAll() {
@@ -603,11 +665,13 @@
       }
       model = L.toModel(data);
       for (const card of model.cards) usedCardKeys.add(card.key);
+      releasePreviewUrls();
       logoFiles.clear();
       logoStatus.clear();
       previewIndex = 0;
       dirty = false;
-      $("fileInfo").textContent = name ? `geöffnet: ${name}` : "";
+      showDirty();
+      $("fileInfo").textContent = name || "";
       renderAll();
       return true;
     } catch (err) {
@@ -655,6 +719,12 @@
       const title = document.querySelectorAll("#cardsList .ed-item-title")[index];
       if (title) title.textContent = input.value || `Karte ${index + 1}`;
       renderOperators();
+    }
+    const opName = /^operators\.(\d+)\.name$/.exec(path);
+    if (opName) {
+      const index = Number(opName[1]);
+      const title = document.querySelectorAll("#operatorsList .ed-item-title")[index];
+      if (title) title.textContent = input.value || `Ladestation ${index + 1}`;
     }
     refresh();
   });
@@ -714,7 +784,7 @@
 
         loadError = "";
         const path = uniqueLogoPath(name, entry);
-        logoFiles.set(path, { name: file.name, bytes, removed });
+        logoFiles.set(path, { name: file.name, bytes, removed, type: type === ".svg" ? "image/svg+xml" : "" });
         logoStatus.delete(path);
         entry.logo = path;
         markDirty();
@@ -736,6 +806,37 @@
 
     const index = Number(button.getAttribute("data-index"));
     const action = button.getAttribute("data-action");
+    // Wohin der Fokus nach dem Neuaufbau geht und was angesagt wird.
+    let focus = [];
+    let message = "";
+    const kindOf = action.startsWith("card") || action === "add-card" ? "card" : "op";
+    const listOf = kindOf === "card" ? model.cards : model.operators;
+    const nameOf = (entry, i) =>
+      (entry && entry.name) || (kindOf === "card" ? `Karte ${i + 1}` : `Ladestation ${i + 1}`);
+
+    if (action === "logo-pick") {
+      const input = button.parentElement.querySelector("input[type=file]");
+      if (input) input.click();
+      return;
+    }
+
+    if (action.endsWith("-up") || action.endsWith("-down")) {
+      const target = action.endsWith("-up") ? index - 1 : index + 1;
+      if (target >= 0 && target < listOf.length) {
+        message = `${nameOf(listOf[index], index)}: Position ${target + 1} von ${listOf.length}`;
+        focus = [
+          `[data-action="${action}"][data-index="${target}"]`,
+          `[data-action="${kindOf}-${action.endsWith("-up") ? "down" : "up"}"][data-index="${target}"]`
+        ];
+      }
+    } else if (action.endsWith("-remove")) {
+      message = `${nameOf(listOf[index], index)} gelöscht`;
+      focus = [
+        `[data-action="${kindOf}-remove"][data-index="${index}"]`,
+        `[data-action="${kindOf}-remove"][data-index="${index - 1}"]`,
+        `[data-action="${kindOf === "card" ? "add-card" : "add-operator"}"]`
+      ];
+    }
 
     if (action === "add-card") {
       const key = L.newCardKey(model, usedCardKeys);
@@ -747,6 +848,7 @@
         extra: {},
         _open: true
       });
+      focus = [`[data-bind="cards.${model.cards.length - 1}.name"]`];
     } else if (action === "toggle-card") {
       const card = model.cards[index];
       card._open = card._open === false;
@@ -794,12 +896,24 @@
         extra: {},
         _open: true
       });
+      for (const other of model.operators.slice(0, -1)) other._open = false;
+      previewIndex = model.operators.length - 1;
+      focus = [`[data-bind="operators.${model.operators.length - 1}.name"]`];
     } else if (action === "toggle-op") {
+      // Immer nur eine Station offen; die Vorschau zeigt die geöffnete.
       const op = model.operators[index];
-      op._open = op._open !== true;
+      const open = op._open !== true;
+      for (const other of model.operators) other._open = false;
+      op._open = open;
+      if (open) previewIndex = index;
       renderOperators();
       renderPreviewSelect();
       renderPreview();
+      focusAfterRender([`[data-action="toggle-op"][data-index="${index}"]`]);
+      if (open) {
+        const item = document.querySelector(`[data-action="toggle-op"][data-index="${index}"]`);
+        if (item) item.closest(".ed-item").scrollIntoView({ block: "nearest" });
+      }
       return;
     } else if (action === "op-swap") {
       const op = model.operators[index];
@@ -812,17 +926,25 @@
       renderYaml();
       renderIssues();
       updateButtons();
+      focusAfterRender([`[data-action="op-swap"][data-index="${index}"]`]);
+      announce("Karten getauscht");
       return;
     } else if (action === "op-up") move(model.operators, index, index - 1);
     else if (action === "op-down") move(model.operators, index, index + 1);
-    else if (action === "op-remove") model.operators.splice(index, 1);
-    else return;
+    else if (action === "op-remove") {
+      if (!window.confirm(`„${nameOf(model.operators[index], index)}“ löschen?`)) return;
+      model.operators.splice(index, 1);
+    } else return;
 
     markDirty();
     renderAll();
+    focusAfterRender(focus);
+    if (message) announce(message);
   });
 
   /* ------------------------------------------------------------- Dateien */
+
+  $("openButton").addEventListener("click", () => $("fileInput").click());
 
   $("fileInput").addEventListener("change", (event) => {
     const file = event.target.files && event.target.files[0];
@@ -869,6 +991,7 @@
     usedCardKeys.add("karte1");
     serverVersion = null;
     dirty = false;
+    showDirty();
     model = L.emptyModel();
     model.cards.push({ key: "karte1", name: "", logo: "", extra: {} });
     model.operators.push({
@@ -880,6 +1003,7 @@
       fallback: { card: "karte1", price: "", info: "" },
       extra: {}
     });
+    releasePreviewUrls();
     logoFiles.clear();
     logoStatus.clear();
     previewIndex = 0;
@@ -921,6 +1045,7 @@
     $("toggleYaml").textContent = output.classList.contains("hidden")
       ? "YAML anzeigen"
       : "YAML ausblenden";
+    $("toggleYaml").setAttribute("aria-expanded", String(!output.classList.contains("hidden")));
   });
 
   function exportYaml() {
@@ -939,6 +1064,7 @@
     if (yaml === null) return;
     download(new Blob([yaml], { type: "text/yaml;charset=utf-8" }), "custom_data.yaml");
     dirty = false;
+    showDirty();
   });
 
   $("downloadZip").addEventListener("click", () => {
@@ -951,6 +1077,7 @@
     const zip = L.createZip(files);
     download(new Blob([zip], { type: "application/zip" }), "ladegams-konfiguration.zip");
     dirty = false;
+    showDirty();
   });
 
   /* --------------------------------------------------------- Ziehen & Ablegen */
@@ -1028,13 +1155,14 @@
   }
 
   function serverMessage(level, text) {
+    // Die Meldung bleibt immer im DOM (Live-Region); leer ist sie nur unsichtbar.
     const box = $("serverMessage");
     if (!text) {
-      box.className = "ed-issue hidden";
+      box.className = "ed-issue ed-msg";
       box.textContent = "";
       return;
     }
-    box.className = `ed-issue ed-issue--${level}`;
+    box.className = `ed-issue ed-msg ed-issue--${level}`;
     box.textContent = text;
   }
 
@@ -1079,10 +1207,8 @@
 
     showOnly("serverActions");
     hint.innerHTML =
-      "Speichern ersetzt <code>custom_data.yaml</code> auf dem Server und legt neu " +
-      "angehängte Logos unter <code>custom_images/</code> ab – vorhandene Logos werden nie " +
-      "überschrieben, ein neues bekommt notfalls einen eigenen Namen. SVG-Logos werden " +
-      "dabei bereinigt. Die bisherige Fassung bleibt als Sicherung erhalten (die letzten 20).";
+      "Speichert <code>custom_data.yaml</code> und neue Logos direkt auf dem Server. " +
+      "Vorhandene Logos werden nie überschrieben; die vorige Fassung bleibt als Sicherung.";
     if (!server.writable) {
       serverMessage(
         "warn",
@@ -1139,6 +1265,7 @@
       server.available = false;
     }
     renderServer();
+    updateButtons();
     if (server.authenticated) loadBackups();
   }
 
@@ -1221,6 +1348,7 @@
       const body = await api("save", { yaml, base: serverVersion, force: force === true });
       serverVersion = body.version;
       dirty = false;
+      showDirty();
       renderAll();
 
       const parts = [body.unchanged ? "Keine Änderung – nichts zu speichern." : "Gespeichert."];

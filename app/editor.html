@@ -23,186 +23,181 @@
   <script src="editor-lib.js"></script>
 </head>
 
-<body>
+<body class="page-editor">
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
         <img class="brand-logo" src="images/logo.svg" alt="LADEGAMS Logo">
         <div class="brand-text">
-          <p class="subtitle">Konfiguration bearbeiten</p>
-          <h1>custom_data.yaml</h1>
+          <p class="subtitle">LADEGAMS</p>
+          <h1>Konfiguration</h1>
         </div>
       </div>
       <a href="index.html" class="info-link" aria-label="Zur App">↩️</a>
     </div>
   </header>
 
-  <main class="app app--editor">
-    <section class="ed-panel">
-      <h2 class="ed-h2">Datei</h2>
-      <p class="ed-hint">
-        Die eigene <code>custom_data.yaml</code> öffnen und hier bearbeiten. Speichern geht
-        direkt auf dem Server, wenn dort PHP läuft und der Zugang eingerichtet ist (unten
-        „Auf dem Server speichern“) – sonst als Download, der wieder auf den Webserver
-        gelegt wird.
-      </p>
+  <!-- Ansagen für Screenreader: Prüfergebnis, Verschieben. Immer vorhanden. -->
+  <p id="issueStatus" class="sr-only" role="status" aria-live="polite"></p>
+  <p id="liveStatus" class="sr-only" role="status" aria-live="polite"></p>
 
-      <div class="ed-row ed-row--wrap">
-        <label class="ed-button">
-          <input type="file" id="fileInput" accept=".yaml,.yml,text/yaml,text/plain" hidden>
-          Datei öffnen …
-        </label>
+  <main class="app app--editor">
+    <!-- Reihenfolge im DOM = Lese- und Tab-Reihenfolge: Datei, Bearbeiten, dann
+         rechte Spalte mit Prüfung, Speichern, Herunterladen und Vorschau. -->
+    <section class="ed-panel ed-filebar" aria-labelledby="hFile">
+      <div class="ed-filebar-status">
+        <h2 class="ed-h2" id="hFile">Datei</h2>
+        <span id="fileInfo" class="ed-fileinfo">Keine Datei geöffnet – Datei auch hierher ziehen</span>
+      </div>
+      <div class="ed-row ed-row--wrap ed-group">
+        <input type="file" id="fileInput" class="sr-only" tabindex="-1" aria-hidden="true"
+               accept=".yaml,.yml,text/yaml,text/plain">
+        <button type="button" id="openButton" class="ed-button">Datei öffnen …</button>
         <button type="button" id="exampleButton" class="ed-button">Vom Server laden</button>
         <button type="button" id="newButton" class="ed-button ed-button--ghost">Leer beginnen</button>
-        <span id="fileInfo" class="ed-fileinfo"></span>
-      </div>
-      <p class="ed-hint ed-hint--small">
-        Tipp: Die Datei kann auch einfach auf diese Seite gezogen werden.
-      </p>
-    </section>
-
-    <div id="issues" class="ed-issues hidden"></div>
-
-    <section class="ed-panel">
-      <h2 class="ed-h2">Allgemein</h2>
-      <div class="ed-grid">
-        <label class="ed-field">
-          <span>Seitentitel</span>
-          <input type="text" data-bind="meta.page_title" />
-        </label>
-        <label class="ed-field">
-          <span>Einleitung (unter dem Logo)</span>
-          <input type="text" data-bind="meta.intro_text" />
-        </label>
-      </div>
-      <label class="ed-field">
-        <span>Text der Info-Seite (eine Zeile je Absatz)</span>
-        <textarea rows="6" data-bind="meta.info_page_text"></textarea>
-      </label>
-      <div class="ed-grid">
-        <label class="ed-field">
-          <span>Datenschutz-Link (optional)</span>
-          <input type="url" placeholder="https://…" data-bind="meta.datenschutz_url" />
-        </label>
-        <label class="ed-field">
-          <span>Impressum-Link (optional)</span>
-          <input type="url" placeholder="https://…" data-bind="meta.impressum_url" />
-        </label>
       </div>
     </section>
 
-    <section class="ed-panel">
-      <div class="ed-head">
-        <h2 class="ed-h2">Ladekarten</h2>
-        <button type="button" class="ed-button ed-button--small" data-action="add-card">
-          + Karte
-        </button>
-      </div>
-      <p class="ed-hint">
-        Die Karten, die im Unternehmen genutzt werden. Sie werden unten den Ladestationen
-        zugeordnet.
-      </p>
-      <div id="cardsList" class="ed-list"></div>
-    </section>
-
-    <section class="ed-panel">
-      <div class="ed-head">
-        <h2 class="ed-h2">Ladestationen</h2>
-        <button type="button" class="ed-button ed-button--small" data-action="add-operator">
-          + Ladestation
-        </button>
-      </div>
-      <p class="ed-hint">
-        Die Reihenfolge hier ist die Reihenfolge in der Auswahlliste der App. Eine
-        Betreiber-Info erscheint beim Auswählen der Station als Hinweis, den die
-        Nutzer:innen mit „Verstanden“ bestätigen müssen; Zeilenumbrüche sind möglich.
-      </p>
-      <div id="operatorsList" class="ed-list"></div>
-    </section>
-
-    <section class="ed-panel">
-      <div class="ed-head">
-        <h2 class="ed-h2">Vorschau</h2>
-        <select id="previewSelect" class="ed-select"></select>
-      </div>
-      <div id="previewBox" class="ed-preview"></div>
-    </section>
-
-    <section class="ed-panel hidden" id="serverPanel">
-      <h2 class="ed-h2">Auf dem Server speichern</h2>
-      <p class="ed-hint" id="serverHint"></p>
-
-      <!-- method="post": Fällt das Skript aus, landet das Passwort nie in der Adresszeile. -->
-      <form id="setupForm" class="hidden" autocomplete="off" method="post">
-        <div class="ed-grid">
+    <div class="ed-layout">
+      <div class="ed-main">
+        <section class="ed-panel" aria-labelledby="hMeta">
+          <h2 class="ed-h2 ed-head" id="hMeta">Allgemein</h2>
+          <div class="ed-grid">
+            <label class="ed-field">
+              <span>Seitentitel</span>
+              <input type="text" data-bind="meta.page_title" />
+            </label>
+            <label class="ed-field">
+              <span>Untertitel</span>
+              <input type="text" data-bind="meta.intro_text" />
+            </label>
+          </div>
           <label class="ed-field">
-            <span>Neues Passwort (mindestens 16 Zeichen)</span>
-            <input type="password" id="setupPassword" autocomplete="new-password" required>
+            <span>Info-Seite</span>
+            <textarea rows="6" data-bind="meta.info_page_text" aria-describedby="infoNote"></textarea>
+            <small class="ed-note" id="infoNote">Eine Zeile je Absatz.</small>
           </label>
-          <label class="ed-field">
-            <span>Passwort wiederholen</span>
-            <input type="password" id="setupRepeat" autocomplete="new-password" required>
-          </label>
-        </div>
-        <div class="ed-row ed-row--wrap">
-          <button type="submit" class="ed-button">Zugangsdatei erzeugen</button>
-        </div>
-      </form>
+          <div class="ed-grid">
+            <label class="ed-field">
+              <span>Datenschutz-Link</span>
+              <input type="url" placeholder="optional, https://…" data-bind="meta.datenschutz_url" />
+            </label>
+            <label class="ed-field">
+              <span>Impressum-Link</span>
+              <input type="url" placeholder="optional, https://…" data-bind="meta.impressum_url" />
+            </label>
+          </div>
+        </section>
 
-      <form id="loginForm" class="hidden" method="post">
-        <!-- Für Passwort-Manager: zugehöriger Benutzername der Installation -->
-        <input type="text" name="username" value="ladegams-editor" autocomplete="username" hidden>
-        <div class="ed-row ed-row--wrap">
-          <label class="ed-field ed-field--inline">
-            <span>Passwort</span>
-            <input type="password" id="loginPassword" autocomplete="current-password" required>
-          </label>
-          <button type="submit" class="ed-button ed-button--primary">Anmelden</button>
-        </div>
-      </form>
+        <section class="ed-panel" aria-labelledby="hCards">
+          <div class="ed-head">
+            <h2 class="ed-h2" id="hCards">Ladekarten</h2>
+            <button type="button" class="ed-button ed-button--small" data-action="add-card">
+              + Karte
+            </button>
+          </div>
+          <div id="cardsList" class="ed-list"></div>
+        </section>
 
-      <div id="serverActions" class="hidden">
-        <div class="ed-row ed-row--wrap">
-          <button type="button" id="serverSave" class="ed-button ed-button--primary">
-            Auf dem Server speichern
-          </button>
-          <button type="button" id="logoutButton" class="ed-button ed-button--ghost">
-            Abmelden
-          </button>
-        </div>
-        <div class="ed-row ed-row--wrap ed-backups">
-          <select id="backupSelect" class="ed-select" aria-label="Sicherung"></select>
-          <button type="button" id="backupLoad" class="ed-button ed-button--small">
-            Sicherung in den Editor laden
-          </button>
-        </div>
+        <section class="ed-panel" aria-labelledby="hOps">
+          <div class="ed-head">
+            <h2 class="ed-h2" id="hOps">Ladestationen</h2>
+            <button type="button" class="ed-button ed-button--small" data-action="add-operator">
+              + Ladestation
+            </button>
+          </div>
+          <p class="ed-hint">Reihenfolge wie in der Auswahlliste der App.</p>
+          <div id="operatorsList" class="ed-list"></div>
+        </section>
       </div>
 
-      <div id="serverMessage" class="ed-issue hidden" role="status"></div>
-    </section>
+      <div class="ed-rail">
+        <section class="ed-panel ed-panel--issues" aria-labelledby="hIssues">
+          <h2 class="ed-h2 sr-only" id="hIssues">Prüfung</h2>
+          <div id="issues" class="ed-issues"></div>
+        </section>
 
-    <section class="ed-panel">
-      <div class="ed-head">
-        <h2 class="ed-h2">Herunterladen</h2>
-        <button type="button" id="logoCheckButton" class="ed-button ed-button--ghost ed-button--small">
-          Logos prüfen
-        </button>
+        <section class="ed-panel hidden" id="serverPanel" aria-labelledby="hServer">
+          <h2 class="ed-h2 ed-head" id="hServer">Auf dem Server speichern</h2>
+          <p class="ed-hint" id="serverHint"></p>
+
+          <!-- method="post": Fällt das Skript aus, landet das Passwort nie in der Adresszeile. -->
+          <form id="setupForm" class="hidden" autocomplete="off" method="post">
+            <label class="ed-field">
+              <span>Neues Passwort (mindestens 16 Zeichen)</span>
+              <input type="password" id="setupPassword" autocomplete="new-password" required>
+            </label>
+            <label class="ed-field">
+              <span>Passwort wiederholen</span>
+              <input type="password" id="setupRepeat" autocomplete="new-password" required>
+            </label>
+            <div class="ed-row ed-row--wrap">
+              <button type="submit" class="ed-button ed-button--primary">Zugangsdatei erzeugen</button>
+            </div>
+          </form>
+
+          <form id="loginForm" class="hidden" method="post">
+            <!-- Für Passwort-Manager: zugehöriger Benutzername der Installation -->
+            <input type="text" name="username" value="ladegams-editor" autocomplete="username" hidden>
+            <div class="ed-row ed-row--wrap">
+              <label class="ed-field ed-field--inline">
+                <span>Passwort</span>
+                <input type="password" id="loginPassword" autocomplete="current-password" required>
+              </label>
+              <button type="submit" class="ed-button ed-button--primary">Anmelden</button>
+            </div>
+          </form>
+
+          <div id="serverActions" class="hidden">
+            <div class="ed-row ed-row--wrap">
+              <button type="button" id="serverSave" class="ed-button ed-button--primary">
+                Speichern
+              </button>
+              <span class="ed-dirty hidden" data-dirty>Ungespeicherte Änderungen</span>
+            </div>
+            <div class="ed-row ed-row--wrap ed-backups">
+              <select id="backupSelect" class="ed-select" aria-label="Sicherung"></select>
+              <button type="button" id="backupLoad" class="ed-button ed-button--small">
+                Sicherung laden
+              </button>
+            </div>
+            <div class="ed-row ed-row--wrap ed-backups">
+              <button type="button" id="logoutButton" class="ed-button ed-button--ghost ed-button--small">
+                Abmelden
+              </button>
+            </div>
+          </div>
+
+          <div id="serverMessage" class="ed-issue ed-msg" role="status"></div>
+        </section>
+
+        <section class="ed-panel" aria-labelledby="hDownload">
+          <div class="ed-head">
+            <h2 class="ed-h2" id="hDownload">Herunterladen</h2>
+            <button type="button" id="logoCheckButton" class="ed-button ed-button--ghost ed-button--small">
+              Logos prüfen
+            </button>
+          </div>
+          <p class="ed-hint" id="saveHint"></p>
+          <div class="ed-row ed-row--wrap">
+            <button type="button" id="downloadZip" class="ed-button ed-button--primary">ZIP</button>
+            <button type="button" id="downloadYaml" class="ed-button">YAML</button>
+            <span class="ed-dirty hidden" data-dirty>Ungespeicherte Änderungen</span>
+          </div>
+          <button type="button" id="toggleYaml" class="ed-textbutton" aria-expanded="false"
+                  aria-controls="yamlOutput">YAML anzeigen</button>
+          <pre id="yamlOutput" class="ed-yaml hidden" tabindex="0" aria-label="YAML-Quelltext"></pre>
+        </section>
+
+        <section class="ed-panel" aria-labelledby="hPreview">
+          <div class="ed-head">
+            <h2 class="ed-h2" id="hPreview">Vorschau</h2>
+            <select id="previewSelect" class="ed-select" aria-label="Vorschau für Ladestation"></select>
+          </div>
+          <div id="previewBox" class="ed-preview"></div>
+        </section>
       </div>
-      <p class="ed-hint" id="saveHint">
-        Ohne hochgeladene Logos entsteht nur die YAML-Datei. Mit Logos entsteht ein ZIP,
-        das <code>custom_data.yaml</code> und <code>custom_images/</code> zusammen enthält.
-      </p>
-      <div class="ed-row ed-row--wrap">
-        <button type="button" id="downloadZip" class="ed-button ed-button--primary">
-          ZIP herunterladen
-        </button>
-        <button type="button" id="downloadYaml" class="ed-button">Nur YAML herunterladen</button>
-        <button type="button" id="toggleYaml" class="ed-button ed-button--ghost">
-          YAML anzeigen
-        </button>
-      </div>
-      <pre id="yamlOutput" class="ed-yaml hidden"></pre>
-    </section>
+    </div>
   </main>
 
   <script src="editor.js"></script>
