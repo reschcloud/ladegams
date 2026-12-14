@@ -7,12 +7,18 @@
  * Oberfläche des Konfigurations-Editors. Die Logik (YAML, ZIP, Prüfungen)
  * steckt in editor-lib.js; hier geht es nur um DOM und Dateien.
  *
- * Nichts wird hochgeladen: Dateien werden im Browser gelesen, das Ergebnis
- * wird als Download angeboten.
+ * Ohne PHP wird nichts hochgeladen: Dateien werden im Browser gelesen, das
+ * Ergebnis wird als Download angeboten. Mit PHP speichert editor-api.php.
  */
 
 (function () {
   "use strict";
+
+  // Nie in einem fremden Rahmen arbeiten (Clickjacking): Die Seite bleibt leer.
+  if (window.top !== window.self) {
+    document.documentElement.hidden = true;
+    return;
+  }
 
   const L = window.EditorLib;
   const $ = (id) => document.getElementById(id);
@@ -66,17 +72,46 @@
     previewUrls = [];
   }
 
-  // Angehängte Datei als Objekt-URL, sonst der Pfad aus der Konfiguration.
+  // Angehängte Datei als Objekt-URL, sonst der Pfad aus der Konfiguration –
+  // aber nur, wenn er auf diesem Server liegt: Auch die Vorschau lädt nichts
+  // von fremden Servern.
   function logoSrc(path) {
     const file = logoFiles.get(path);
-    if (!file) return path;
+    if (!file) return L.isLocalPath(path) ? path : "";
     const url = URL.createObjectURL(new Blob([file.bytes]));
     previewUrls.push(url);
     return url;
   }
 
   const LOGO_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp", ".svg"];
-  const LOGO_MAX_BYTES = 2 * 1024 * 1024;
+  // Höchstgröße je Logo; der Server meldet sein tatsächliches Limit
+  // (post_max_size kann kleiner sein).
+  let logoMaxBytes = 2 * 1024 * 1024;
+
+  function megabytes(bytes) {
+    return `${(bytes / 1024 / 1024).toLocaleString("de-AT", { maximumFractionDigits: 1 })} MB`;
+  }
+
+  // SVG im Browser genauso neu aufbauen wie der Server (Positivliste in
+  // editor-lib.js). Liefert { bytes, removed } oder { problem }.
+  function cleanSvg(bytes) {
+    let text;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/^\uFEFF/, "");
+    } catch (err) {
+      return { problem: "kein gültiger UTF-8-Text" };
+    }
+    const problem = L.svgTextProblem(text);
+    if (problem) return { problem };
+    const doc = new DOMParser().parseFromString(text, "image/svg+xml");
+    if (doc.getElementsByTagName("parsererror").length) return { problem: "kein gültiges XML" };
+    try {
+      const result = L.sanitizeSvg(doc);
+      return { bytes: new TextEncoder().encode(result.svg), removed: result.removed };
+    } catch (err) {
+      return { problem: err.message };
+    }
+  }
 
   // Genau ein Punkt vor der Endung: editor-api.php lehnt "logo.php.png" ab,
   // weil manche Server solche Namen als PHP ausführen würden.
@@ -637,15 +672,16 @@
       if (!entry) return;
 
       input.value = "";
-      if (file.size > LOGO_MAX_BYTES) {
-        loadError = `Logo „${file.name}“ ist größer als 2 MB. Bitte verkleinern.`;
+      if (file.size > logoMaxBytes) {
+        loadError = `Logo „${file.name}“ ist größer als ${megabytes(logoMaxBytes)}. Bitte verkleinern.`;
         renderIssues();
         return;
       }
 
       const reader = new FileReader();
       reader.onload = () => {
-        const bytes = new Uint8Array(reader.result);
+        let bytes = new Uint8Array(reader.result);
+        let removed = [];
         const type = detectImageType(bytes);
         if (!type) {
           loadError = `Logo „${file.name}“: nur PNG, JPG, WebP oder SVG sind möglich.`;
@@ -659,6 +695,16 @@
           renderIssues();
           return;
         }
+        if (type === ".svg") {
+          const cleaned = cleanSvg(bytes);
+          if (cleaned.problem) {
+            loadError = `Logo „${file.name}“ abgelehnt: ${cleaned.problem}. Bitte als PNG exportieren.`;
+            renderIssues();
+            return;
+          }
+          bytes = cleaned.bytes;
+          removed = cleaned.removed;
+        }
         // Endung nach dem tatsächlichen Inhalt (ein PNG namens .jpg wird .png).
         let name = sanitizeFileName(file.name);
         const dot = name.lastIndexOf(".");
@@ -668,7 +714,7 @@
 
         loadError = "";
         const path = uniqueLogoPath(name, entry);
-        logoFiles.set(path, { name: file.name, bytes });
+        logoFiles.set(path, { name: file.name, bytes, removed });
         logoStatus.delete(path);
         entry.logo = path;
         markDirty();
@@ -790,12 +836,22 @@
       // Über den Endpunkt kommt die Version mit, gegen die später gespeichert wird.
       if (server.available) {
         const body = await api("load");
-        if (loadText(body.yaml, "custom_data.yaml (vom Server)")) serverVersion = body.version;
+        const label = body.example
+          ? "Beispielkonfiguration (noch keine eigene custom_data.yaml)"
+          : "custom_data.yaml (vom Server)";
+        if (loadText(body.yaml, label)) serverVersion = body.version;
         return;
       }
-      const res = await fetch("./custom_data.yaml", { cache: "no-store" });
+      // Ohne PHP: eigene Datei, sonst das Beispiel.
+      let res = await fetch("./custom_data.yaml", { cache: "no-store" });
+      let label = "custom_data.yaml (vom Server)";
+      // Fehlt die Datei (404 oder die Startseite als HTML), das Beispiel laden.
+      if (res.status === 404 || (res.ok && /text\/html/i.test(res.headers.get("Content-Type") || ""))) {
+        res = await fetch("./custom_data.example.yaml", { cache: "no-store" });
+        label = "Beispielkonfiguration (noch keine eigene custom_data.yaml)";
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      loadText(await res.text(), "custom_data.yaml (vom Server)");
+      loadText(await res.text(), label);
     } catch (err) {
       loadError =
         "Die Datei konnte nicht vom Server geladen werden. Wenn die Seite lokal per " +
@@ -1074,6 +1130,9 @@
       server.authenticated = status.authenticated === true;
       server.writable = status.writable !== false;
       server.svg = !(status.limits && status.limits.svg === false);
+      if (status.limits && Number.isFinite(status.limits.logoBytes) && status.limits.logoBytes > 0) {
+        logoMaxBytes = Math.min(logoMaxBytes, status.limits.logoBytes);
+      }
       server.token = status.token || "";
     } catch (err) {
       // Kein PHP, kein Endpunkt oder ein Fehler: Der Editor bleibt beim Download.
@@ -1102,7 +1161,7 @@
   }
 
   // Ein Logo hochladen; bei Namenskonflikt auf dem Server mit -2, -3 … erneut.
-  async function uploadLogo(path, file, removedParts) {
+  async function uploadLogo(path, file, removedParts, warnings) {
     let current = path;
     for (let attempt = 0; attempt < 20; attempt++) {
       try {
@@ -1111,6 +1170,8 @@
           data: toBase64(file.bytes)
         });
         for (const part of body.removed || []) removedParts.add(part);
+        for (const part of file.removed || []) removedParts.add(part);
+        if (body.warning) warnings.add(body.warning);
         return current;
       } catch (err) {
         if (err.status !== 409 || !err.body || err.body.reason !== "exists") throw err;
@@ -1143,10 +1204,11 @@
 
     const sent = [];
     const removedParts = new Set();
+    const warnings = new Set();
     try {
       // Logos einzeln: So bleibt jede Anfrage unter dem PHP-Limit des Servers.
       for (const [path, file] of attachedLogos()) {
-        const stored = await uploadLogo(path, file, removedParts);
+        const stored = await uploadLogo(path, file, removedParts, warnings);
         sent.push(stored);
         logoFiles.delete(stored);
         logoStatus.set(stored, "ok");
@@ -1167,7 +1229,8 @@
       if (removedParts.size) {
         parts.push(`Aus SVG-Logos entfernt (nicht nötig für die Anzeige): ${[...removedParts].join(", ")}.`);
       }
-      serverMessage(removedParts.size ? "warn" : "ok", parts.join(" "));
+      for (const warning of warnings) parts.push(warning);
+      serverMessage(removedParts.size || warnings.size ? "warn" : "ok", parts.join(" "));
       loadBackups();
       if (sent.length) checkServedLogo(sent[0]);
     } catch (err) {

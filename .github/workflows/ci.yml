@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: JavaScript, manifest and custom_data.yaml
+      - name: JavaScript, manifest and example configuration
         run: node scripts/check.js
 
   php:

@@ -11,8 +11,9 @@ Accepted ADRs are not rewritten – a changed decision gets a new ADR and the ol
 |---|---|---|---|
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions as ADRs | accepted | 2026-12-09 |
 | [0002](0002-license-eupl-1-2.md) | License the app under the EUPL-1.2 | accepted | 2026-12-09 |
-| [0003](0003-install-and-update.md) | Install and update by unpacking a release ZIP into the web root | accepted | 2026-12-09 |
+| [0003](0003-install-and-update.md) | Install and update by unpacking a release ZIP into the web root | superseded by 0008 | 2026-12-09 |
 | [0004](0004-update-check.md) | Check for new releases in the browser and show them in the info footer | accepted | 2026-12-09 |
 | [0005](0005-design-principles.md) | Follow the shared design principles, with deviations | accepted | 2026-12-09 |
 | [0006](0006-reschcloud-standard.md) | Follow the reschcloud project standard 1.0, with recorded deviations | accepted | 2026-12-09 |
 | [0007](0007-editor-save-endpoint.md) | Save the configuration from the editor through an optional PHP endpoint | accepted | 2026-12-14 |
+| [0008](0008-operator-data-outside-the-release.md) | Keep operator data out of the release; ship the example under its own name | accepted | 2026-12-14 |

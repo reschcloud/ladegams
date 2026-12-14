@@ -7,7 +7,7 @@
  *
  *  - JavaScript-Dateien sind syntaktisch gültig (js-yaml ausgenommen, es ist Fremdcode)
  *  - manifest.webmanifest ist gültiges JSON mit Name, Start-URL und Icons
- *  - custom_data.yaml lässt sich laden und hat die erwartete Struktur
+ *  - custom_data.example.yaml lässt sich laden und hat die erwartete Struktur
  *  - alle dort genannten Logos existieren (Groß-/Kleinschreibung zählt)
  *  - Betreiber-IDs sind eindeutig und Strings
  *
@@ -94,30 +94,30 @@ function existsExact(base, relative) {
   return fs.statSync(dir).isFile();
 }
 
-/* ------------------------------------------------------- custom_data.yaml */
+/* ----------------------------------------------- custom_data.example.yaml */
 
-const dataFile = path.join(APP, "custom_data.yaml");
+const dataFile = path.join(APP, "custom_data.example.yaml");
 let data = null;
 
 try {
   const jsyaml = require(path.join(APP, "js-yaml", "js-yaml.min.js"));
   data = jsyaml.load(fs.readFileSync(dataFile, "utf8"));
 } catch (err) {
-  fail(`app/custom_data.yaml: nicht lesbar – ${err.message}`);
+  fail(`app/custom_data.example.yaml: nicht lesbar – ${err.message}`);
 }
 
 if (data) {
   if (!data.meta || typeof data.meta !== "object") {
-    fail("app/custom_data.yaml: Abschnitt \"meta\" fehlt");
+    fail("app/custom_data.example.yaml: Abschnitt \"meta\" fehlt");
   }
 
   const operators = data.operators;
   if (!Array.isArray(operators) || operators.length === 0) {
-    fail("app/custom_data.yaml: Abschnitt \"operators\" ist leer");
+    fail("app/custom_data.example.yaml: Abschnitt \"operators\" ist leer");
   } else {
     const seen = new Set();
     operators.forEach((op, index) => {
-      const where = `app/custom_data.yaml: operators[${index}]`;
+      const where = `app/custom_data.example.yaml: operators[${index}]`;
 
       if (typeof op.id !== "string" || op.id.trim() === "") {
         fail(`${where}: "id" muss ein String sein`);
@@ -242,8 +242,115 @@ if (data) {
   const issues = editorLib.validate(editorLib.toModel(data));
   for (const issue of issues) {
     if (issue.level === "error") {
-      fail(`app/custom_data.yaml (Editor-Prüfung): ${issue.where}: ${issue.message}`);
+      fail(`app/custom_data.example.yaml (Editor-Prüfung): ${issue.where}: ${issue.message}`);
     }
+  }
+
+  // Unbekannte Zusatzfelder: ungewöhnliche Schlüssel bleiben Schlüssel, und ein
+  // Alias, der auf sich selbst zeigt, darf den Editor nicht abstürzen lassen.
+  try {
+    const keys = { "a: b": "1", "# raute": "2", "true": "3", "mit leer": "4", "-x": "5", "ü": "6", "": "7" };
+    const model = editorLib.toModel({ meta: Object.assign({ page_title: "T" }, keys), operators: [] });
+    const back = jsyaml.load(editorLib.toYaml(model));
+    for (const [key, value] of Object.entries(keys)) {
+      if (back.meta[key] !== value) fail(`app/editor-lib.js: Schlüssel ${JSON.stringify(key)} kommt nicht unverändert zurück`);
+    }
+  } catch (err) {
+    fail(`app/editor-lib.js: ungewöhnliche Schlüssel ergeben ungültiges YAML – ${err.message}`);
+  }
+  try {
+    const cyclic = jsyaml.load("meta:\n  page_title: T\n  loop: &x\n    self: *x\n    keep: ja\noperators: []\n");
+    const model = editorLib.toModel(cyclic);
+    const back = jsyaml.load(editorLib.toYaml(model));
+    if (!back.meta.loop || back.meta.loop.keep !== "ja") fail("app/editor-lib.js: Zusatzfeld neben einem Zyklus geht verloren");
+    if (!editorLib.validate(model).some((issue) => issue.where === "Zusatzfelder")) {
+      fail("app/editor-lib.js: weggelassene Zusatzfelder werden nicht gemeldet");
+    }
+  } catch (err) {
+    fail(`app/editor-lib.js: Alias-Zyklus in Zusatzfeldern – ${err.message}`);
+  }
+
+  // SVG-Positivliste: dieselben Listen wie im Server-Endpunkt.
+  const php = fs.readFileSync(path.join(APP, "editor-api.php"), "utf8");
+  const phpList = (name) => {
+    const match = new RegExp(`const ${name} = \\[([\\s\\S]*?)\\];`).exec(php);
+    return match ? [...match[1].matchAll(/'([^']*)'/g)].map((m) => m[1]) : null;
+  };
+  for (const name of ["SVG_ELEMENTS", "SVG_ATTRIBUTES", "SVG_TEXT_ELEMENTS"]) {
+    if (JSON.stringify(phpList(name)) !== JSON.stringify(editorLib[name])) {
+      fail(`app/editor-lib.js: ${name} weicht von app/editor-api.php ab`);
+    }
+  }
+
+  // SVG-Neuaufbau an einem kleinen nachgebauten DOM (Node hat keinen DOMParser).
+  const SVG = "http://www.w3.org/2000/svg";
+  const XLINK = "http://www.w3.org/1999/xlink";
+  const el = (name, attrs, children, ns = SVG) => ({
+    nodeType: 1,
+    localName: name.includes(":") ? name.split(":")[1] : name,
+    nodeName: name,
+    namespaceURI: ns,
+    attributes: Object.entries(attrs || {}).map(([key, value]) => {
+      const [attrNs, local] = Array.isArray(value) ? [value[0], key.split(":").pop()] : [null, key];
+      return { name: key, localName: local, namespaceURI: attrNs, value: Array.isArray(value) ? value[1] : value };
+    }),
+    childNodes: children || []
+  });
+  const text = (data) => ({ nodeType: 3, data });
+  const clean = (doc) => {
+    try {
+      return editorLib.sanitizeSvg(doc);
+    } catch (err) {
+      return { error: err.message };
+    }
+  };
+
+  const good = clean(
+    el("svg", { viewBox: "0 0 10 10", onload: "alert(1)", "xmlns:xlink": ["http://www.w3.org/2000/xmlns/", XLINK] }, [
+      el("script", {}, [text("alert(1)")]),
+      el("foreignObject", {}, [el("div", {}, [], "http://www.w3.org/1999/xhtml")]),
+      el("rect", { width: "1", fill: 'a"b<c' }),
+      el("use", { "xlink:href": [XLINK, "#r"] }),
+      el("style", {}, [text(".a{fill:url(#g)}")]),
+      el("title", {}, [text("<Logo & Co>")])
+    ])
+  );
+  if (good.error) {
+    fail(`app/editor-lib.js: harmloses SVG abgelehnt – ${good.error}`);
+  } else {
+    const out = good.svg;
+    const expectations = [
+      ["kein Skript", !/script|alert|foreignObject|onload|<div/i.test(out)],
+      ["Rechteck bleibt", out.includes('<rect width="1" fill="a&quot;b&lt;c"/>')],
+      ["interner Verweis bleibt", out.includes('<use xlink:href="#r"/>')],
+      ["Text wird maskiert", out.includes("<title>&lt;Logo &amp; Co&gt;</title>")],
+      ["Entferntes wird gemeldet", ["@onload", "foreignObject", "script"].every((part) => good.removed.includes(part))],
+      ["xmlns zählt nicht als entfernt", !good.removed.some((part) => part.startsWith("@xmlns"))]
+    ];
+    for (const [label, ok] of expectations) if (!ok) fail(`app/editor-lib.js: SVG – ${label}: ${out}`);
+  }
+  for (const [label, doc] of [
+    ["externes Bild", el("svg", {}, [el("image", { href: "https://tracker.example/a.png" })])],
+    ["externes CSS", el("svg", {}, [el("style", {}, [text("@import url(https://x.example/a.css)")])])],
+    ["url() nach außen", el("svg", {}, [el("rect", { fill: "url(https://x.example/#a)" })])],
+    ["javascript: in xlink:href", el("svg", {}, [el("a", {}, [el("use", { "xlink:href": [XLINK, "javascript:alert(1)"] })])])],
+    ["kein SVG", el("html", {}, [], "http://www.w3.org/1999/xhtml")]
+  ]) {
+    const result = clean(doc);
+    // "a" ist nicht erlaubt und fällt samt Inhalt weg – dann gibt es nichts abzulehnen.
+    if (!result.error && label !== "javascript: in xlink:href") fail(`app/editor-lib.js: SVG – ${label} wird nicht abgelehnt`);
+    if (!result.error && /javascript/i.test(result.svg)) fail(`app/editor-lib.js: SVG – ${label} bleibt im Ergebnis`);
+  }
+  let deep = el("g");
+  for (let i = 0; i < 80; i++) deep = el("g", {}, [deep]);
+  if (!clean(el("svg", {}, [deep])).error) fail("app/editor-lib.js: SVG – zu tiefe Verschachtelung wird nicht abgelehnt");
+  for (const [raw, ok] of [
+    ['<!DOCTYPE svg [<!ENTITY ns_svg "http://www.w3.org/2000/svg">]><svg/>', true],
+    ['<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]><svg/>', false],
+    ['<!DOCTYPE svg [<!ENTITY % p "x">]><svg/>', false],
+    ['<!DOCTYPE svg [<!ENTITY a "&b;&b;">]><svg/>', false]
+  ]) {
+    if ((editorLib.svgTextProblem(raw) === null) !== ok) fail(`app/editor-lib.js: svgTextProblem(${JSON.stringify(raw)}) falsch`);
   }
 
   const zip = editorLib.createZip([{ name: "custom_data.yaml", data: "test" }]);
@@ -286,4 +393,4 @@ if (problems.length) {
   process.exit(1);
 }
 
-console.log("✓ JavaScript, Manifest und custom_data.yaml sind in Ordnung.");
+console.log("✓ JavaScript, Manifest und custom_data.example.yaml sind in Ordnung.");

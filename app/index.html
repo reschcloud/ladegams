@@ -8,6 +8,9 @@
   <!-- Alle Pfade sind relativ: die App läuft in jedem Verzeichnis und auf jeder Domain,
        ohne dass hier eine URL eingetragen werden muss. -->
   <meta charset="utf-8" />
+  <!-- Nur eigene Dateien; einzige fremde Adresse ist der Update-Check (README). -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://api.github.com; font-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="description"
         content="Personalisierbare Ladekarten-Empfehlungen" />

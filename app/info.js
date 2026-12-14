@@ -33,6 +33,25 @@ function renderParagraphs(containerEl, text) {
   }
 }
 
+// Eigene Konfiguration, sonst das mitgelieferte Beispiel (ADR 0008). Nur wenn
+// es die Datei nicht gibt – bei einem Server- oder Netzfehler wäre das Beispiel
+// irreführend. Manche Server antworten auf fehlende Dateien mit der Startseite
+// (Status 200, HTML); das zählt ebenfalls als "nicht vorhanden".
+function configMissing(res) {
+  return res.status === 404 || (res.ok && /text\/html/i.test(res.headers.get("Content-Type") || ""));
+}
+
+async function fetchConfigText() {
+  const res = await fetch("./custom_data.yaml", { cache: "no-store" });
+  if (configMissing(res)) {
+    const example = await fetch("./custom_data.example.yaml", { cache: "no-store" });
+    if (!example.ok) throw new Error(`HTTP ${example.status}`);
+    return example.text();
+  }
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.text();
+}
+
 async function loadInfoFromYaml() {
   const elPageTitle = document.getElementById("pageTitle");
   const elIntroText = document.getElementById("introText");
@@ -48,10 +67,7 @@ async function loadInfoFromYaml() {
   const elErrorText  = document.getElementById("errorText");
 
   try {
-    const res = await fetch("./custom_data.yaml", { cache: "no-store" });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-
-    const yamlText = await res.text();
+    const yamlText = await fetchConfigText();
     const data = jsyaml.load(yamlText);
     const meta = data?.meta || {};
 
@@ -186,3 +202,18 @@ function setUpUpdateCheck() {
 showVersion();
 setUpUpdateCheck();
 loadInfoFromYaml();
+
+// Zurück: Kam man aus der App, wie die Zurück-Taste (Auswahl bleibt erhalten);
+// sonst einfach zur Startseite (href="index.html").
+document.getElementById("backLink")?.addEventListener("click", (event) => {
+  let fromApp = false;
+  try {
+    fromApp = new URL(document.referrer).origin === location.origin;
+  } catch (err) {
+    fromApp = false;
+  }
+  if (fromApp && history.length > 1) {
+    event.preventDefault();
+    history.back();
+  }
+});

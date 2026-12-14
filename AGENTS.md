@@ -16,9 +16,9 @@ company, no accounts. The app is static; the only server-side code is the option
 endpoint `app/editor-api.php` (ADR 0007).
 
 Stack: static HTML, CSS and JavaScript; `custom_data.yaml` is parsed in the browser by the
-bundled js-yaml 4.1.1; the SUSE font is shipped; a service worker makes the app work
+bundled js-yaml 4.3.3; the SUSE font is shipped; a service worker makes the app work
 offline. Deploy by copying `app/` to a web root – there is no build step, no dependency
-install and no test framework. PHP (7.4+) is optional and only used to save from the
+install and no test framework. PHP (8.1+) is optional and only used to save from the
 editor.
 
 ## Commands
@@ -34,7 +34,8 @@ python3 -m http.server 8000 --directory app
 # release (see "Release")
 ./scripts/release.sh X.Y.Z
 
-# GitHub settings: Dependabot alerts and security updates must be on (--check to verify)
+# GitHub settings: Dependabot alerts, security updates and private vulnerability
+# reporting must be on (--check to verify)
 ./scripts/github-settings.sh
 ```
 
@@ -46,8 +47,10 @@ python3 -m http.server 8000 --directory app
   privacy/imprint links, installed version and update hint.
 - `app/style.css` – all styles, custom properties on `:root`, light/dark via
   `prefers-color-scheme`.
-- `app/custom_data.yaml` – the whole configuration; `app/custom_images/` – the logos it
-  refers to.
+- `app/custom_data.example.yaml` and `app/example_images/` – the shipped example. The
+  operator's own configuration is `app/custom_data.yaml` with logos in `app/custom_images/`;
+  neither is in the repository or the release ZIP. `app.js`, `info.js` and the editor fall
+  back to the example only when `custom_data.yaml` answers 404 (ADR 0008).
 - `app/sw.js`, `app/sw-register.js` – offline cache: precache of the app shell, network-first
   for pages and the YAML, stale-while-revalidate for everything else.
 - `app/version.js`, `app/update-check.js` – installed version and the daily release check.
@@ -55,7 +58,8 @@ python3 -m http.server 8000 --directory app
   maintainers: forms for `custom_data.yaml`, live preview, saving on the server through
   `editor-api.php` or export as YAML or as a ZIP with `custom_data.yaml` and
   `custom_images/`. `editor-lib.js` holds the DOM-free logic (model,
-  YAML emitter, ZIP writer, validation) and is covered by `scripts/check.js`.
+  YAML emitter, ZIP writer, validation, SVG rebuild for the ZIP) and is covered by
+  `scripts/check.js`.
 - `app/editor-api.php` – optional save endpoint for the editor (ADR 0007): login with one
   password per installation, writes `custom_data.yaml`, `custom_images/` and
   `custom_backups/`. Covered by `scripts/check-php.php`.
@@ -71,7 +75,8 @@ python3 -m http.server 8000 --directory app
   a handler throws, the request goes to the network. It must never turn a working request
   into a network error. `CACHE_VERSION` in `app/sw.js` equals the release version and is set
   by `scripts/release.sh`; add every new shell file to `PRECACHE_URLS`.
-- `custom_data.yaml` is both the shipped example and the live configuration format. Operator
+- `custom_data.example.yaml` is both the shipped example and the reference for the
+  configuration format; keep it valid (`scripts/check.js`). Operator
   IDs are strings (the picker compares them strictly), cards are passed by YAML alias
   (`&bmw` / `*bmw`), logo paths are case-exact, and the operator field is `operator_info`
   (underscore), as read by `app.js`.
@@ -84,12 +89,15 @@ python3 -m http.server 8000 --directory app
 - The editor is a maintenance tool, not part of the app: keep `editor.*` and
   `editor-api.php` out of `PRECACHE_URLS` (the service worker never handles `.php`) and
   `noindex`; the only entry point is the "Konfiguration" link in the
-  info footer. Its YAML output must stay round-trip-stable — `scripts/check.js` parses
-  `custom_data.yaml` through `editor-lib.js` and compares the result; keep that green when
-  changing the emitter.
+  info footer, and `editor.js` refuses to run in a frame. Its YAML output must stay
+  round-trip-stable — `scripts/check.js` parses `custom_data.example.yaml` through
+  `editor-lib.js` and compares the result; keep that green when changing the emitter. Keys
+  that are not plain names are quoted; extra fields are copied without alias cycles.
 - Logo handling in the editor: uploaded files are kept in memory, referenced as
   `./custom_images/<name>` and either sent to `editor-api.php` or exported together with the
-  YAML as a store-only ZIP (`editor-lib.js`, no dependency).
+  YAML as a store-only ZIP (`editor-lib.js`, no dependency). SVGs are rebuilt in the
+  browser with the same allowlists as the endpoint (`sanitizeSvg`); `scripts/check.js` fails
+  when the lists in `editor-lib.js` and `editor-api.php` differ – change both together.
 - Links from the configuration go through `safeLink` in `info.js` (absolute `https:`,
   `http:`, `mailto:` only), logos through `localImage` in `app.js` (own origin only); text
   from it is set with `textContent` or escaped. The editor checks that its YAML parses
@@ -99,8 +107,11 @@ python3 -m http.server 8000 --directory app
   one dot (regexes end in `\z`, never `$`), `custom_images/.htaccess` and
   `custom_backups/`; never a path or file type from the client, never over an existing
   logo. Every request is a `POST` with `Content-Type: application/json` and
-  `X-Ladegams-Editor: 1`; changes need login, the session token and HTTPS (only `php -S`
-  is exempt, never 127.0.0.1). SVGs are parsed and rebuilt from the allowlists
+  `X-Ladegams-Editor: 1`; under HTTPS an `http:` origin is refused; changes need login, the
+  session token and HTTPS (only `php -S` is exempt, never 127.0.0.1). The session cookie is
+  always `Secure` outside `php -S`, named per installation, and only created by a login.
+  Failed logins are counted before the password check; login and `hash` never queue
+  behind a lock (429 instead). SVGs are parsed and rebuilt from the allowlists
   `SVG_ELEMENTS`/`SVG_ATTRIBUTES` – extend those lists, never add a deny-list. Writes go
   through a temporary file and `rename`, after a backup and a version check. Do not loosen
   any of this without a new ADR; extend `scripts/check-php.php` with every change.
@@ -108,7 +119,9 @@ python3 -m http.server 8000 --directory app
   uploads by FTP. The endpoint only computes its content.
 - Preserve the deployed `custom_data.yaml`, `custom_images/`, `custom_editor.php` and
   `custom_backups/` during upgrades – they are the operator's data, not the project's, and
-  never in the repository or the release ZIP (`.gitignore`).
+  never in the repository or the release ZIP (`.gitignore`, ADR 0008). The release workflow
+  refuses a ZIP that contains them. Example data goes into `custom_data.example.yaml` and
+  `example_images/` only.
 - The browser loads nothing from third parties. The only outgoing request is the update check
   against `api.github.com`; it stays off-switchable and must not gain a payload.
 - Never commit secrets or real personal data. Operator configurations live in the deployed
@@ -117,18 +130,21 @@ python3 -m http.server 8000 --directory app
 ## Tests
 
 There is no test framework. `node scripts/check.js` verifies JavaScript syntax, the
-manifest, `custom_data.yaml` structure, unique operator IDs and the existence of every
-referenced logo (case-sensitive). `php scripts/check-php.php` lints the PHP files and runs
-the editor endpoint on PHP's built-in server through setup, login, logo uploads and the SVG
-rebuild, saving, conflict, logout, lockout and a broken access file (about 15 s, because
-failed logins are slowed down). The SVG part needs the PHP extension `dom` (Fedora:
+manifest, the structure of `custom_data.example.yaml`, unique operator IDs, the existence of
+every referenced logo (case-sensitive), the YAML emitter and the SVG rebuild of
+`editor-lib.js`. `php scripts/check-php.php` lints the PHP files and runs
+the editor endpoint on PHP's built-in server, starting like a fresh installation without
+`custom_data.yaml`, through setup, throttling, login, cookie flags, logo uploads, quota and
+the SVG rebuild, saving, backups, conflict, logout, lockout and a broken access file (about
+20 s, because failed logins are slowed down). The SVG part needs the PHP extension `dom` (Fedora:
 `php-xml`); without it the test says so and checks only the refusal. CI runs
 both together with `reuse lint`, `shellcheck` and a gitleaks scan.
 
 Smoke test in a browser: serve a scratch copy of `app/`, check both recommendation cards and
 switching operators, open `info.html` for the `meta` fields and the version, then stop the
-server and reload to confirm the offline cache. `file://` is not a valid test: both pages
-fetch `custom_data.yaml` over HTTP.
+server and reload to confirm the offline cache. Test once without and once with an own
+`custom_data.yaml`. `file://` is not a valid test: both pages fetch the configuration over
+HTTP.
 
 ## Release
 

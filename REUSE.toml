@@ -10,7 +10,7 @@ version = 1
 path = [
   "**/*.md", "**/*.yml", "**/*.json", "**/*.webmanifest",
   "**/*.svg", "**/*.png", "**/*.webp",
-  "app/custom_data.yaml",
+  "app/custom_data.example.yaml",
   ".gitignore", ".gitattributes", ".editorconfig", "LICENSE",
 ]
 precedence = "aggregate"
@@ -33,7 +33,7 @@ SPDX-License-Identifier = "OFL-1.1"
 
 # Brand and operator logos: property of their owners, not covered by the EUPL
 [[annotations]]
-path = "app/custom_images/**"
+path = "app/example_images/**"
 precedence = "override"
 SPDX-FileCopyrightText = "The respective rights holders (brand and operator logos)"
 SPDX-License-Identifier = "LicenseRef-ThirdParty-Logos"

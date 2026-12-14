@@ -46,7 +46,10 @@ pricier plans, WebDAV is rarely enabled for customers.
   only with plain text values (as Illustrator writes them). References outside the document
   (`url()` other than `#id`, `href` other than `#id` or an embedded raster image, CSS
   escapes, `@import`) reject the file: a logo that loads from elsewhere is broken anyway.
-  Without the `dom` extension SVG uploads are refused with a hint.
+  Without the `dom` extension SVG uploads are refused with a hint. The editor rebuilds SVGs
+  the same way in the browser (`editor-lib.js`, same allowlists, compared by
+  `scripts/check.js`), so a ZIP export without PHP carries the same cleaned logos; the
+  server still rebuilds every upload, because it cannot trust the browser.
   *Earlier draft:* a regex deny-list. Three independent reviews found bypasses (namespace
   prefixes, XHTML elements, encodings, a trailing newline in the name); an allowlist on a
   parsed tree has no such gaps.
@@ -54,9 +57,14 @@ pricier plans, WebDAV is rarely enabled for customers.
   nosniff` and a sandboxing `Content-Security-Policy` when a logo is opened directly. Only
   `mod_headers` directives, inside `<IfModule>`, because a disallowed directive would turn
   every logo into a 500; the editor reports a 500 on a freshly saved logo.
-- **YAML:** UTF-8 without control characters, with `meta:` and `operators:`. The editor
-  checks before every save and export that its own output parses again; the emitter quotes
-  texts that a block scalar cannot carry (leading spaces, non-printable characters).
+- **YAML:** the endpoint checks only UTF-8 without control characters, a size limit and
+  the presence of `meta:` and `operators:`; it does not parse YAML (PHP has no YAML parser
+  on typical hosting). Content is validated in the browser only: the editor checks before
+  every save and export that its own output parses again; the emitter quotes texts that a
+  block scalar cannot carry (leading spaces, non-printable characters) and keys that are not
+  plain names. Whoever holds the password can therefore store a YAML the app cannot read –
+  that breaks the app for everyone but stays inside it: links and logos are filtered when
+  the app renders them, and every save leaves a backup.
 - **App side:** links from the configuration only as absolute `https:`, `http:` or `mailto:`
   (also the update link); logos only from the app's own origin – the app loads nothing from
   third parties even with a hostile configuration. The editor flags foreign logo paths as
@@ -68,19 +76,29 @@ pricier plans, WebDAV is rarely enabled for customers.
   null bytes are refused (bcrypt would cut there, so `password\0anything` would match).
   A broken access file counts as "invalid", not as an error, and OPcache is told to drop it
   so that a new one applies at once.
-- **Session and requests:** session cookie `HttpOnly`, `SameSite=Strict`, `Secure` under
-  HTTPS, bound to the installation and to the current hash; idle timeout two hours. Every
+- **Session and requests:** session cookie `HttpOnly`, `SameSite=Strict`, always `Secure`
+  (only `php -S` is exempt; not tied to the detected scheme, because `X-Forwarded-Proto`
+  can be sent by anyone), with a name derived from the installation's folder so that two
+  installations on one domain do not share it; bound to the current hash; idle timeout two
+  hours, extended only by requests with a valid token. A session is started only by a
+  login or when its cookie is present – anonymous requests leave no session files. Every
   request is a `POST` with JSON and the header `X-Ladegams-Editor: 1` (foreign pages cannot
-  send it without a CORS preflight, which is never answered); a foreign `Origin` is refused;
-  changes need the per-session token. Only `Content-Type: application/json` is accepted.
+  send it without a CORS preflight, which is never answered); a foreign `Origin` is
+  refused, and under HTTPS so is an `http:` origin of the same host; changes need the
+  per-session token. Only `Content-Type: application/json` is accepted.
   Before login a request may carry 64 KB, after it 4 MB. Login, setup and saving require
   HTTPS – except on PHP's built-in test server (`PHP_SAPI === 'cli-server'`); an exception
   for 127.0.0.1 would cover every request behind a reverse proxy on the same host. A token
   that changed because of a login in another window makes the editor fetch the new one and
   retry once.
 - **Login limit:** ten failures within 15 minutes lock the login for all clients until the
-  window ends; each failure costs a second and logins run one after another. No IP
-  addresses are stored.
+  window ends. Each attempt is counted *before* the password is checked and written to
+  disk; a failed write refuses the login. A correct password resets the counter. The
+  counter file is locked only briefly and without waiting – a concurrent attempt gets 429
+  instead of queueing – and the password check runs outside the lock; each failure then
+  costs a second. A counter file that cannot be read counts as locked. No IP addresses are
+  stored. Computing an access file (`hash`, bcrypt) is limited the same way to 30 per
+  15 minutes, so that nobody can keep the server busy before an access file exists.
 - **Safe writing:** under a lock, compare the version the editor started from (SHA-256 of
   the file) and refuse with a conflict if it changed, unless the user confirms. An unchanged
   YAML writes nothing. Otherwise back up the current file (last 20 kept, no backup if the
@@ -88,8 +106,14 @@ pricier plans, WebDAV is rarely enabled for customers.
   `rename` it into place.
 - The service worker never handles `.php`.
 - **Data on update:** `custom_editor.php` and `custom_backups/` are operator data like
-  `custom_data.yaml` and `custom_images/`; they are not in the release ZIP and survive an
-  update that is unpacked over the installation.
+  `custom_data.yaml` and `custom_images/`; none of them is in the release ZIP, so they
+  survive an update that is unpacked over the installation (ADR 0008).
+- **Pages:** `index.html`, `info.html` and `editor.html` carry a Content Security Policy
+  (`<meta>`): scripts, styles, fonts and images only from the app itself (images also
+  `data:` and `blob:` for the editor preview), connections only to the app and
+  `api.github.com`. `editor.js` refuses to run inside a frame. The service worker never
+  handles the editor's files.
+- **PHP 8.1 or newer.** Older versions are out of security support.
 
 ## Consequences
 
@@ -108,7 +132,13 @@ pricier plans, WebDAV is rarely enabled for customers.
   are unaffected. Accepted for a handful of maintainers.
 - `custom_backups/` is closed to the web by an `.htaccess` the endpoint creates (Apache);
   on other servers the backups are readable, which reveals only former versions of an
-  already public file.
+  already public file. The README gives the equivalent nginx rules. If the endpoint cannot
+  write `custom_images/.htaccess`, the logo response carries a warning that the editor
+  shows.
+- Whoever gets an operator to upload a prepared `custom_editor.php` knows its password. The
+  README tells operators to create the file only in their own editor.
+- The editor is switched off for good by deleting `custom_editor.php`; `editor-api.php`
+  returns with every update and is harmless without it.
 
 ## Alternatives considered
 

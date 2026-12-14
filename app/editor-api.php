@@ -20,13 +20,13 @@
  *   - custom_backups/                     (Sicherungen, Anmeldestatus, Sperrdatei)
  *
  * Schutz: ein Passwort je Installation (nur als Hash in custom_editor.php),
- * Session-Cookie (HttpOnly, SameSite=Strict, Secure unter HTTPS), Pflicht-Header
+ * Session-Cookie (HttpOnly, SameSite=Strict, Secure), Pflicht-Header
  * gegen CSRF plus Token je Session, Sperre nach Fehlversuchen, HTTPS-Pflicht
  * (außer im eingebauten PHP-Testserver), Versionsprüfung gegen gleichzeitiges
  * Speichern, kleines Größenlimit vor der Anmeldung.
  *
  * Anfragen: nur POST mit Content-Type application/json und dem Header
- * "X-Ladegams-Editor: 1". Läuft ab PHP 7.4; für SVG-Logos braucht es die
+ * "X-Ladegams-Editor: 1". Läuft ab PHP 8.1; für SVG-Logos braucht es die
  * Erweiterung dom (auf Webhosting praktisch immer aktiv).
  */
 
@@ -35,10 +35,13 @@ declare(strict_types=1);
 ini_set('display_errors', '0');
 
 const DATA_FILE = __DIR__ . '/custom_data.yaml';
+// Mitgeliefertes Beispiel, solange es noch keine eigene Konfiguration gibt (ADR 0008).
+const EXAMPLE_FILE = __DIR__ . '/custom_data.example.yaml';
 const IMAGE_DIR = __DIR__ . '/custom_images';
 const BACKUP_DIR = __DIR__ . '/custom_backups';
 const CONFIG_FILE = __DIR__ . '/custom_editor.php';
 const STATE_FILE = BACKUP_DIR . '/login-state.json';
+const HASH_STATE_FILE = BACKUP_DIR . '/hash-state.json';
 const LOCK_FILE = BACKUP_DIR . '/save.lock';
 
 const MAX_BODY_ANON = 64 * 1024;     // Anfrage ohne Anmeldung
@@ -53,6 +56,7 @@ const MAX_PASSWORD_BYTES = 72;       // bcrypt wertet nur 72 Bytes aus
 const MAX_FAILS = 10;                // Fehlversuche je Zeitfenster, für alle zusammen
 const FAIL_WINDOW = 900;             // Sekunden
 const SESSION_IDLE = 7200;           // Sekunden ohne Aktivität bis zur Abmeldung
+const MAX_HASHES = 30;               // Zugangsdateien je Zeitfenster (bcrypt kostet Rechenzeit)
 
 // Ein Logo-Name hat genau einen Punkt: "logo.php.png" würde auf falsch
 // konfigurierten Apache-Servern sonst als PHP ausgeführt. \z statt $, weil $
@@ -126,6 +130,11 @@ function require_same_origin(): void
         return;
     }
     $parts = parse_url($origin);
+    // Unter HTTPS keine Anfragen von der http-Fassung derselben Seite: Die wäre
+    // für jeden im Netz manipulierbar.
+    if (is_https() && strtolower((string) (is_array($parts) ? ($parts['scheme'] ?? '') : '')) !== 'https') {
+        fail(403, 'Anfrage von einer unverschlüsselten Seite.');
+    }
     $host = strtolower((string) (is_array($parts) ? ($parts['host'] ?? '') : ''));
     if (is_array($parts) && isset($parts['port'])) {
         $host .= ':' . $parts['port'];
@@ -187,8 +196,25 @@ function config_file_content(string $hash): string
 
 /* -------------------------------------------------------------------- Session */
 
+// Eigener Cookie-Name je Installation: Zwei Installationen auf einer Domain
+// (z. B. /firma-a/ und /firma-b/) teilen sich sonst die Session.
+function session_cookie_name(): string
+{
+    return 'ladegams_' . substr(hash('sha256', __DIR__), 0, 12);
+}
+
+function has_session_cookie(): bool
+{
+    return isset($_COOKIE[session_cookie_name()]);
+}
+
+// Eine Session gibt es nur nach einer Anmeldung: Anonyme Anfragen legen keine
+// Session-Dateien an.
 function start_session(): void
 {
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        return;
+    }
     $path = str_replace('\\', '/', dirname((string) ($_SERVER['SCRIPT_NAME'] ?? '/')));
     $path = rtrim($path, '/') . '/';
 
@@ -197,11 +223,13 @@ function start_session(): void
     ini_set('session.use_trans_sid', '0');
     // Sonst räumt PHP die Session nach 24 Minuten (Standard) schon weg.
     ini_set('session.gc_maxlifetime', (string) SESSION_IDLE);
-    session_name('ladegams_editor');
+    session_name(session_cookie_name());
     session_set_cookie_params([
         'lifetime' => 0,
         'path' => $path,
-        'secure' => is_https(),
+        // Immer Secure – außer im Testserver (php -S), der kein HTTPS kann. Nicht
+        // an is_https() koppeln: X-Forwarded-Proto kann jeder Client setzen.
+        'secure' => !is_dev_server(),
         'httponly' => true,
         'samesite' => 'Strict',
     ]);
@@ -228,7 +256,6 @@ function current_auth(array $config): ?array
         unset($_SESSION[SESSION_KEY]);
         return null;
     }
-    $_SESSION[SESSION_KEY]['seen'] = time();
     return $auth;
 }
 
@@ -242,6 +269,8 @@ function require_auth(array $config): void
     if ($token === '' || !hash_equals((string) $auth['token'], $token)) {
         fail(403, 'Die Anmeldung wurde in einem anderen Fenster erneuert.', ['reason' => 'token']);
     }
+    // Erst eine Anfrage mit gültigem Token verlängert die Sitzung.
+    $_SESSION[SESSION_KEY]['seen'] = time();
 }
 
 /* ---------------------------------------------------------------- Dateisystem */
@@ -271,13 +300,13 @@ function ensure_backup_dir(): void
 // bekommt sie ohne Inhaltsraten und ohne Skriptausführung. Nur mod_headers –
 // das ist überall erlaubt, wo auch WordPress-Rewrites laufen; ohne das Modul
 // wird der Block ignoriert.
-function ensure_image_htaccess(): void
+function ensure_image_htaccess(): bool
 {
     $htaccess = IMAGE_DIR . '/.htaccess';
     if (is_file($htaccess)) {
-        return;
+        return true;
     }
-    @file_put_contents(
+    return false !== @file_put_contents(
         $htaccess,
         "# Von LADEGAMS angelegt: Logos nur als Bilder ausliefern.\n"
         . "<IfModule mod_headers.c>\n"
@@ -285,6 +314,49 @@ function ensure_image_htaccess(): void
         . "  Header set Content-Security-Policy \"default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox\"\n"
         . "</IfModule>\n"
     );
+}
+
+// Zähler je Zeitfenster in einer Datei, ohne Warten: Ist die Datei gerade
+// gesperrt, kommt 429 statt einer Warteschlange. Liefert [Handle, Zustand];
+// ein unlesbarer (nicht leerer) Zustand gilt als ausgeschöpft.
+function open_counter(string $file, int $max): array
+{
+    ensure_backup_dir();
+    $handle = @fopen($file, 'c+');
+    if ($handle === false) {
+        fail(500, 'Der Anmeldestatus lässt sich nicht speichern. Schreibrechte prüfen.');
+    }
+    if (!flock($handle, LOCK_EX | LOCK_NB)) {
+        fclose($handle);
+        fail(429, 'Gerade läuft schon eine Anfrage. Bitte kurz warten und erneut versuchen.');
+    }
+    $text = (string) stream_get_contents($handle);
+    $state = json_decode($text, true);
+    $now = time();
+    if (trim($text) !== '' && (!is_array($state) || !isset($state['fails'], $state['since']))) {
+        $state = ['fails' => $max, 'since' => $now];
+    } elseif (!is_array($state) || (int) $state['since'] < $now - FAIL_WINDOW) {
+        $state = ['fails' => 0, 'since' => $now];
+    }
+    return [$handle, ['fails' => (int) $state['fails'], 'since' => (int) $state['since']]];
+}
+
+// Schreibt den Zähler; schlägt das fehl, wird nicht weitergemacht.
+function write_counter($handle, array $state): void
+{
+    $json = (string) json_encode($state);
+    $ok = ftruncate($handle, 0) && rewind($handle) && fwrite($handle, $json) === strlen($json) && fflush($handle);
+    flock($handle, LOCK_UN);
+    fclose($handle);
+    if (!$ok) {
+        fail(500, 'Der Anmeldestatus lässt sich nicht speichern. Schreibrechte prüfen.');
+    }
+}
+
+function counter_wait(array $state): string
+{
+    $minutes = (int) ceil(($state['since'] + FAIL_WINDOW - time()) / 60);
+    return 'Bitte in ' . max(1, $minutes) . ' Minuten erneut versuchen.';
 }
 
 function atomic_write(string $target, string $bytes): void
@@ -583,6 +655,7 @@ function sanitize_svg(string $svg): array
         libxml_clear_errors();
     } finally {
         libxml_use_internal_errors($previous);
+        libxml_set_external_entity_loader(null);
     }
     if (!$loaded || !$source->documentElement) {
         throw new SvgRejected('kein gültiges XML');
@@ -668,6 +741,30 @@ function image_usage(): array
 
 /* -------------------------------------------------------------------- Aktionen */
 
+function ini_bytes(string $value): int
+{
+    $value = trim($value);
+    $number = (int) $value;
+    switch (strtolower(substr($value, -1))) {
+        case 'g':
+            return $number * 1024 * 1024 * 1024;
+        case 'm':
+            return $number * 1024 * 1024;
+        case 'k':
+            return $number * 1024;
+    }
+    return $number;
+}
+
+// Größtes Logo, das wirklich ankommt: Base64 macht es um ein Drittel größer,
+// und post_max_size des Servers kann unter unserem Limit liegen.
+function logo_limit(): int
+{
+    $post = ini_bytes((string) ini_get('post_max_size'));
+    $body = $post > 0 ? min($post, MAX_BODY) : MAX_BODY;
+    return max(0, min(MAX_LOGO, intdiv(($body - 1024) * 3, 4)));
+}
+
 function action_status(array $config): void
 {
     $auth = current_auth($config);
@@ -678,7 +775,7 @@ function action_status(array $config): void
         'https' => is_https() || is_dev_server(),
         'authenticated' => $auth !== null,
         'limits' => [
-            'logoBytes' => MAX_LOGO,
+            'logoBytes' => logo_limit(),
             'passwordMinChars' => MIN_PASSWORD_CHARS,
             'passwordMaxBytes' => MAX_PASSWORD_BYTES,
             'svg' => class_exists('DOMDocument'),
@@ -716,6 +813,15 @@ function action_hash(array $config, array $req): void
     if (preg_match_all('/./su', $password) < MIN_PASSWORD_CHARS) {
         fail(400, 'Das Passwort braucht mindestens ' . MIN_PASSWORD_CHARS . ' Zeichen.');
     }
+    // bcrypt kostet Rechenzeit; ohne Anmeldung soll niemand den Server damit
+    // beschäftigen können.
+    [$handle, $state] = open_counter(HASH_STATE_FILE, MAX_HASHES);
+    if ($state['fails'] >= MAX_HASHES) {
+        write_counter($handle, $state);
+        fail(429, 'Zu viele Zugangsdateien erzeugt. ' . counter_wait($state));
+    }
+    $state['fails']++;
+    write_counter($handle, $state);
     respond(200, ['ok' => true, 'file' => config_file_content(password_hash($password, PASSWORD_DEFAULT))]);
 }
 
@@ -727,45 +833,33 @@ function action_login(array $config, array $req): void
     }
     $password = read_password($req);
 
-    ensure_backup_dir();
-    $handle = fopen(STATE_FILE, 'c+');
-    if ($handle === false || !flock($handle, LOCK_EX)) {
-        fail(500, 'Der Anmeldestatus lässt sich nicht speichern. Schreibrechte prüfen.');
+    // Der Fehlversuch wird vor der Prüfung gezählt und geschrieben: Wer viele
+    // Anfragen parallel schickt oder die Verbindung abbricht, spart sich nichts.
+    // Gesperrt wird nur kurz, ohne Warteschlange; geprüft wird außerhalb.
+    [$handle, $state] = open_counter(STATE_FILE, MAX_FAILS);
+    if ($state['fails'] >= MAX_FAILS) {
+        write_counter($handle, $state);
+        fail(429, 'Zu viele Fehlversuche. ' . counter_wait($state));
     }
-
-    // Unter Sperre: Anmeldungen laufen nacheinander, parallel raten hilft nicht.
-    $state = json_decode((string) stream_get_contents($handle), true);
-    $now = time();
-    if (!is_array($state) || (int) ($state['since'] ?? 0) < $now - FAIL_WINDOW) {
-        $state = ['fails' => 0, 'since' => $now];
-    }
-
-    $write = function (array $state) use ($handle): void {
-        ftruncate($handle, 0);
-        rewind($handle);
-        fwrite($handle, (string) json_encode($state));
-        fflush($handle);
-        flock($handle, LOCK_UN);
-        fclose($handle);
-    };
-
-    if ((int) $state['fails'] >= MAX_FAILS) {
-        $wait = (int) ceil(((int) $state['since'] + FAIL_WINDOW - $now) / 60);
-        $write($state);
-        fail(429, 'Zu viele Fehlversuche. Bitte in ' . max(1, $wait) . ' Minuten erneut versuchen.');
-    }
+    $state['fails']++;
+    write_counter($handle, $state);
 
     if (!password_verify($password, $config['hash'])) {
-        $state['fails'] = (int) $state['fails'] + 1;
         sleep(1);
-        $write($state);
         fail(401, 'Das Passwort stimmt nicht.');
     }
 
-    $write(['fails' => 0, 'since' => $now]);
+    // Richtig: Zähler zurücksetzen. Ist die Datei gerade gesperrt, bleibt der
+    // Versuch eben gezählt – das schadet nicht.
+    $handle = @fopen(STATE_FILE, 'c+');
+    if ($handle !== false && flock($handle, LOCK_EX)) {
+        write_counter($handle, ['fails' => 0, 'since' => time()]);
+    }
+
+    start_session();
     session_regenerate_id(true);
     $token = bin2hex(random_bytes(32));
-    $_SESSION[SESSION_KEY] = ['tag' => hash_tag($config['hash']), 'token' => $token, 'seen' => $now];
+    $_SESSION[SESSION_KEY] = ['tag' => hash_tag($config['hash']), 'token' => $token, 'seen' => time()];
     respond(200, ['ok' => true, 'token' => $token]);
 }
 
@@ -790,7 +884,9 @@ function action_load(array $config, array $req): void
     }
 
     if (!is_file(DATA_FILE)) {
-        respond(200, ['ok' => true, 'yaml' => '', 'version' => '']);
+        // Version '' = es gibt noch keine Datei; das erste Speichern legt sie an.
+        $example = is_file(EXAMPLE_FILE) ? (string) file_get_contents(EXAMPLE_FILE) : '';
+        respond(200, ['ok' => true, 'yaml' => $example, 'version' => '', 'example' => $example !== '']);
     }
     $yaml = (string) file_get_contents(DATA_FILE);
     respond(200, ['ok' => true, 'yaml' => $yaml, 'version' => hash('sha256', $yaml)]);
@@ -852,9 +948,14 @@ function action_logo(array $config, array $req): void
             . (MAX_IMAGE_BYTES / 1024 / 1024) . ' MB). Nicht mehr benötigte Logos per FTP löschen.');
     }
 
-    ensure_image_htaccess();
+    $protected = ensure_image_htaccess();
     atomic_write($target, $clean);
-    respond(200, ['ok' => true, 'name' => $name, 'removed' => $removed]);
+    $body = ['ok' => true, 'name' => $name, 'removed' => $removed];
+    if (!$protected) {
+        $body['warning'] = 'custom_images/.htaccess ließ sich nicht anlegen; Logos werden ohne '
+            . 'zusätzlichen Schutz ausgeliefert. Schreibrechte prüfen.';
+    }
+    respond(200, $body);
 }
 
 function action_save(array $config, array $req): void
@@ -906,6 +1007,10 @@ function action_save(array $config, array $req): void
 
 /* ---------------------------------------------------------------------- Ablauf */
 
+if (PHP_VERSION_ID < 80100) {
+    fail(500, 'Der Editor braucht PHP 8.1 oder neuer.');
+}
+
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     header('Allow: POST');
     fail(405, 'Nur POST.');
@@ -914,7 +1019,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
 require_same_origin();
 require_json();
 
-start_session();
+if (has_session_cookie()) {
+    start_session();
+}
 $config = load_config();
 
 // Vor der Anmeldung reichen wenige Kilobyte; große Anfragen nur mit Session.
@@ -931,7 +1038,7 @@ if ($raw === '' && $length > 0) {
     fail(413, 'Die Anfrage ist größer als das PHP-Limit (post_max_size) des Servers.');
 }
 $request = json_decode($raw, true);
-if (!is_array($request) || array_is_list_compat($request)) {
+if (!is_array($request) || ($request !== [] && array_is_list($request))) {
     fail(400, 'Die Anfrage ist kein JSON-Objekt.');
 }
 
@@ -965,8 +1072,3 @@ switch (is_string($action) ? $action : '') {
         fail(400, 'Unbekannte Aktion.');
 }
 
-// array_is_list gibt es erst ab PHP 8.1.
-function array_is_list_compat(array $value): bool
-{
-    return $value !== [] && array_keys($value) === range(0, count($value) - 1);
-}

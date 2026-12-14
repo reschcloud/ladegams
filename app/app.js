@@ -274,16 +274,32 @@ function warmOfflineCache(data) {
     .catch(() => {});
 }
 
+// Eigene Konfiguration, sonst das mitgelieferte Beispiel (ADR 0008). Nur wenn
+// es die Datei nicht gibt – bei einem Server- oder Netzfehler wäre das Beispiel
+// irreführend. Manche Server antworten auf fehlende Dateien mit der Startseite
+// (Status 200, HTML); das zählt ebenfalls als "nicht vorhanden".
+function configMissing(res) {
+  return res.status === 404 || (res.ok && /text\/html/i.test(res.headers.get("Content-Type") || ""));
+}
+
+async function fetchConfigText() {
+  const res = await fetch("./custom_data.yaml", { cache: "no-store" });
+  if (configMissing(res)) {
+    const example = await fetch("./custom_data.example.yaml", { cache: "no-store" });
+    if (!example.ok) throw new Error(`HTTP ${example.status}`);
+    return example.text();
+  }
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.text();
+}
+
 async function loadYaml() {
   try {
     // Fehler-Cards ausblenden, echte Cards zeigen
     elErrorState.classList.add("hidden");
     elCardsSection.classList.remove("hidden");
 
-    const res = await fetch("./custom_data.yaml", { cache: "no-store" });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-
-    const yamlText = await res.text();
+    const yamlText = await fetchConfigText();
     DATA = jsyaml.load(yamlText);
     warmOfflineCache(DATA);
 

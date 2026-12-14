@@ -52,8 +52,45 @@
     return key;
   }
 
+  // Unbekannte Zusatzfelder werden als Kopie übernommen – ohne Zyklen (YAML-
+  // Aliase können auf sich selbst zeigen) und in vernünftiger Größe. Was
+  // darüber hinausgeht, fällt weg; validate() weist darauf hin.
+  const EXTRA_MAX_DEPTH = 20;
+  const EXTRA_MAX_NODES = 10000;
+
+  function extraCopier() {
+    const state = { nodes: 0, dropped: false };
+    const seen = new Set();
+
+    function copy(value, depth) {
+      if (value === null || typeof value !== "object") return value;
+      if (value instanceof Date) return value.toISOString();
+      if (seen.has(value) || depth > EXTRA_MAX_DEPTH || ++state.nodes > EXTRA_MAX_NODES) {
+        state.dropped = true;
+        return undefined;
+      }
+      seen.add(value);
+      let result;
+      if (Array.isArray(value)) {
+        result = value.map((item) => copy(item, depth + 1)).filter((item) => item !== undefined);
+      } else {
+        result = {};
+        for (const [key, item] of Object.entries(value)) {
+          const copied = copy(item, depth + 1);
+          if (copied !== undefined) result[key] = copied;
+        }
+      }
+      seen.delete(value);
+      return result;
+    }
+
+    return { state, copy };
+  }
+
   function toModel(data) {
     const source = data && typeof data === "object" ? data : {};
+    const extras = extraCopier();
+    const omit = (object, keys) => extras.copy(omitKeys(object, keys), 0) || {};
     const meta = source.meta && typeof source.meta === "object" ? source.meta : {};
 
     const model = {
@@ -146,6 +183,7 @@
       });
     }
 
+    if (extras.state.dropped) model.extraDropped = true;
     return model;
   }
 
@@ -285,6 +323,16 @@
     return quoted(text);
   }
 
+  // Schlüssel roh nur, wenn sie eindeutig ein einfacher Name sind; sonst in
+  // Anführungszeichen (":", "#", Leerzeichen, "true" … würden die Datei ändern
+  // oder unlesbar machen).
+  function yamlKey(key) {
+    return /^[A-Za-z_][A-Za-z0-9_-]*$/.test(key) &&
+      !/^(true|false|null|yes|no|on|off|y|n)$/i.test(key)
+      ? key
+      : quoted(key);
+  }
+
   function mapping(object, indent) {
     if (!object || typeof object !== "object") return [];
 
@@ -296,17 +344,17 @@
 
       if (Array.isArray(value)) {
         const nested = sequence(value, indent + 2);
-        if (nested.length) lines.push(`${pad}${key}:`, ...nested);
+        if (nested.length) lines.push(`${pad}${yamlKey(key)}:`, ...nested);
         continue;
       }
 
       if (typeof value === "object") {
         const nested = mapping(value, indent + 2);
-        if (nested.length) lines.push(`${pad}${key}:`, ...nested);
+        if (nested.length) lines.push(`${pad}${yamlKey(key)}:`, ...nested);
         continue;
       }
 
-      lines.push(`${pad}${key}: ${scalar(value, indent + 2)}`);
+      lines.push(`${pad}${yamlKey(key)}: ${scalar(value, indent + 2)}`);
     }
 
     return lines;
@@ -397,6 +445,15 @@
 
     if (!(model.operators || []).length) {
       add("error", "Ladestationen", "Mindestens eine Ladestation ist nötig.");
+    }
+
+    if (model.extraDropped) {
+      add(
+        "warn",
+        "Zusatzfelder",
+        "Unbekannte Zusatzfelder der Datei waren zu groß, zu tief verschachtelt oder " +
+          "verwiesen auf sich selbst; sie wurden teilweise weggelassen."
+      );
     }
 
     return issues;
@@ -532,11 +589,170 @@
 
   /* ------------------------------------------------------------- Helfer */
 
+  /* ------------------------------------------------------------------ SVG */
+
+  // Dieselben Positivlisten wie in editor-api.php (scripts/check.js vergleicht
+  // sie). Wer ohne PHP als ZIP exportiert, bekommt so dieselben bereinigten
+  // Logos wie beim Speichern auf dem Server.
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const XLINK_NS = "http://www.w3.org/1999/xlink";
+  const XML_NS = "http://www.w3.org/XML/1998/namespace";
+  const SVG_MAX_ELEMENTS = 20000;
+  const SVG_MAX_DEPTH = 64;
+
+  const SVG_ELEMENTS = [
+    "svg", "g", "defs", "title", "desc", "symbol", "use",
+    "path", "rect", "circle", "ellipse", "line", "polyline", "polygon",
+    "text", "tspan", "image", "style",
+    "linearGradient", "radialGradient", "stop", "clipPath", "mask", "pattern", "marker",
+    "filter", "feGaussianBlur", "feOffset", "feFlood", "feComposite", "feMerge",
+    "feMergeNode", "feBlend", "feColorMatrix"
+  ];
+
+  const SVG_TEXT_ELEMENTS = ["title", "desc", "text", "tspan", "style"];
+
+  const SVG_ATTRIBUTES = [
+    "id", "class", "style", "transform", "viewBox", "preserveAspectRatio", "version",
+    "x", "y", "width", "height", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry",
+    "fx", "fy", "fr", "d", "points", "pathLength", "dx", "dy", "rotate", "href",
+    "fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity",
+    "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray",
+    "stroke-dashoffset", "opacity", "color", "display", "visibility", "overflow",
+    "clip-path", "clip-rule", "mask", "filter", "isolation", "mix-blend-mode",
+    "offset", "stop-color", "stop-opacity",
+    "gradientUnits", "gradientTransform", "spreadMethod",
+    "patternUnits", "patternContentUnits", "patternTransform",
+    "clipPathUnits", "maskUnits", "maskContentUnits", "filterUnits", "primitiveUnits",
+    "markerWidth", "markerHeight", "markerUnits", "refX", "refY", "orient",
+    "marker-start", "marker-mid", "marker-end",
+    "font-family", "font-size", "font-weight", "font-style", "font-variant",
+    "text-anchor", "dominant-baseline", "alignment-baseline", "baseline-shift",
+    "letter-spacing", "word-spacing", "text-decoration", "writing-mode",
+    "lengthAdjust", "textLength",
+    "in", "in2", "result", "stdDeviation", "mode", "operator", "k1", "k2", "k3", "k4",
+    "values", "type", "flood-color", "flood-opacity", "color-interpolation-filters",
+    "shape-rendering", "image-rendering", "vector-effect"
+  ];
+
+  const CSS_FORBIDDEN =
+    /@import|@font-face|@namespace|\\|expression\s*\(|behavior\s*:|-moz-binding|image-set|(?<![\w-])image\s*\(|url\s*\(\s*(?!['"]?\s*#)/i;
+
+  function cssOk(css) {
+    return !CSS_FORBIDDEN.test(css);
+  }
+
+  function hrefOk(element, href) {
+    const text = href.trim();
+    if (text.startsWith("#")) return /^#[A-Za-z_][\w.:-]*$/.test(text);
+    return (
+      element === "image" &&
+      /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=\s]+$/.test(text)
+    );
+  }
+
+  function xmlEscape(text, attribute) {
+    let out = String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    if (attribute) out = out.replace(/"/g, "&quot;").replace(/[\t\n\r]/g, (c) => `&#${c.charCodeAt(0)};`);
+    return out;
+  }
+
+  // Baut aus einem geparsten SVG (DOM-Dokument oder -Element, z. B. von
+  // DOMParser) ein neues aus der Positivliste. Liefert { svg, removed } oder
+  // wirft einen Error mit dem Grund.
+  function sanitizeSvg(doc) {
+    const root = doc && (doc.documentElement || doc);
+    if (!root || root.localName !== "svg" || (root.namespaceURI !== SVG_NS && root.namespaceURI !== null)) {
+      throw new Error("kein SVG");
+    }
+    const ns = root.namespaceURI;
+    const removed = new Set();
+    let count = 0;
+
+    function copy(node, depth, isRoot) {
+      const name = node.localName;
+      if (node.namespaceURI !== ns || !SVG_ELEMENTS.includes(name)) {
+        removed.add(node.nodeName);
+        return "";
+      }
+      if (++count > SVG_MAX_ELEMENTS || depth > SVG_MAX_DEPTH) {
+        throw new Error("zu viele oder zu tief verschachtelte Elemente");
+      }
+
+      let out = `<${name}`;
+      if (isRoot) out += ` xmlns="${SVG_NS}" xmlns:xlink="${XLINK_NS}"`;
+      const attributes = node.attributes || [];
+      for (let i = 0; i < attributes.length; i++) {
+        const attribute = attributes[i];
+        const attrName = attribute.localName;
+        const value = String(attribute.value);
+        const attrNs = attribute.namespaceURI || null;
+
+        if (attrNs === XLINK_NS && attrName === "href") {
+          if (!hrefOk(name, value)) throw new Error(`verweist auf externe Inhalte (${name} href)`);
+          out += ` xlink:href="${xmlEscape(value, true)}"`;
+          continue;
+        }
+        if (attrNs === XML_NS && attrName === "space") {
+          out += ` xml:space="${value === "preserve" ? "preserve" : "default"}"`;
+          continue;
+        }
+        if (attrNs !== null || !SVG_ATTRIBUTES.includes(attrName)) {
+          // Namensraum-Deklarationen (xmlns, xmlns:x) schreibt der Neuaufbau selbst.
+          if (attribute.name !== "xmlns" && !String(attribute.name).startsWith("xmlns:")) {
+            removed.add(`@${attribute.name}`);
+          }
+          continue;
+        }
+        if (attrName === "href") {
+          if (!hrefOk(name, value)) throw new Error(`verweist auf externe Inhalte (${name} href)`);
+        } else if (!cssOk(value)) {
+          throw new Error(`verweist auf externe Inhalte (${attrName})`);
+        }
+        out += ` ${attrName}="${xmlEscape(value, true)}"`;
+      }
+
+      let inner = "";
+      const children = node.childNodes || [];
+      for (let i = 0; i < children.length; i++) {
+        const child = children[i];
+        if (child.nodeType === 1) {
+          inner += copy(child, depth + 1, false);
+        } else if ((child.nodeType === 3 || child.nodeType === 4) && SVG_TEXT_ELEMENTS.includes(name)) {
+          if (name === "style" && !cssOk(child.data)) {
+            throw new Error("Stylesheet mit Verweisen nach außen");
+          }
+          inner += xmlEscape(child.data, false);
+        }
+      }
+      return inner === "" ? `${out}/>` : `${out}>${inner}</${name}>`;
+    }
+
+    const svg = `<?xml version="1.0" encoding="UTF-8"?>\n${copy(root, 0, true)}\n`;
+    return { svg, removed: [...removed].sort() };
+  }
+
+  // Vorprüfung des Rohtexts wie auf dem Server: keine externen oder
+  // verschachtelten Entities (die Browser würden sie nicht laden, aber eine
+  // Datei, die so etwas enthält, ist kein normales Logo).
+  function svgTextProblem(text) {
+    if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(text)) return "enthält Steuerzeichen";
+    const doctypes = (text.match(/<!DOCTYPE/gi) || []).length;
+    if (doctypes > 1) return "mehrere DOCTYPE";
+    const entities = text.match(/<!ENTITY[^>]*>/gi) || [];
+    if (entities.length > 50) return "zu viele Entities";
+    for (const entity of entities) {
+      if (/\bSYSTEM\b|\bPUBLIC\b|%|&|</i.test(entity.slice(8))) {
+        return "DOCTYPE mit externen oder verschachtelten Entities";
+      }
+    }
+    return null;
+  }
+
   function str(value) {
     return value === undefined || value === null ? "" : String(value);
   }
 
-  function omit(object, keys) {
+  function omitKeys(object, keys) {
     const result = {};
     for (const [key, value] of Object.entries(object || {})) {
       if (!keys.includes(key)) result[key] = value;
@@ -554,6 +770,11 @@
     slugify,
     isImagePath,
     isLocalPath,
-    newCardKey
+    newCardKey,
+    sanitizeSvg,
+    svgTextProblem,
+    SVG_ELEMENTS,
+    SVG_ATTRIBUTES,
+    SVG_TEXT_ELEMENTS
   };
 });

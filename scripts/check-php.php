@@ -77,7 +77,7 @@ $lastRaw = '';
  */
 function call(?array $body = null, array $options = []): array
 {
-    global $port, $cookie, $lastHeaders, $lastRaw;
+    global $port, $cookie, $cookieName, $lastHeaders, $lastRaw;
 
     $headers = [];
     $type = array_key_exists('type', $options) ? $options['type'] : 'application/json';
@@ -126,7 +126,7 @@ function call(?array $body = null, array $options = []): array
     foreach ($lines as $line) {
         if (preg_match('#^HTTP/\S+\s+(\d{3})#', $line, $m)) {
             $status = (int) $m[1];
-        } elseif ($ownCookie && preg_match('/^Set-Cookie:\s*(ladegams_editor=[^;]*)/i', $line, $m)) {
+        } elseif ($ownCookie && preg_match('/^Set-Cookie:\s*(' . preg_quote($cookieName, '/') . '=[^;]*)/i', $line, $m)) {
             $cookie = $m[1];
         }
     }
@@ -221,8 +221,16 @@ foreach (glob($root . '/app/*.php') as $file) {
 }
 
 copy_tree($root . '/app', $app);
+// Frische Installation wie aus dem Release-ZIP: keine Betreiberdaten (ADR 0008).
 @unlink($app . '/custom_editor.php');
+@unlink($app . '/custom_data.yaml');
 remove_tree($app . '/custom_backups');
+remove_tree($app . '/custom_images');
+// Ein Logo, das der Betreiber per FTP abgelegt hat.
+mkdir($app . '/custom_images');
+copy($root . '/app/example_images/electra.png', $app . '/custom_images/electra.png');
+// Cookie-Name je Installation, abgeleitet vom Ordner des Endpunkts.
+$cookieName = 'ladegams_' . substr(hash('sha256', (string) realpath($app)), 0, 12);
 
 $server = proc_open(
     [PHP_BINARY, '-S', "127.0.0.1:$port", '-t', $app],
@@ -299,9 +307,13 @@ expect_refused('localhost instead of 127.0.0.1 is refused', call(['action' => 's
 expect_refused('malformed origin is refused', call(['action' => 'status'], ['origin' => 'http://[::1', 'cookie' => false]));
 expect('own origin is accepted', 200, call(['action' => 'status'], ['origin' => "http://127.0.0.1:$port", 'cookie' => false]));
 expect('request without origin is accepted', 200, call(['action' => 'status'], ['cookie' => false]));
+$anonCookie = array_filter($lastHeaders, function (string $line): bool {
+    return stripos($line, 'Set-Cookie:') === 0;
+});
+check('anonymous request gets no session cookie', $anonCookie === [], implode(' | ', $anonCookie));
 
 // Ein manipuliertes Session-Cookie darf nichts kaputt machen.
-expect('cookie with illegal session id is handled', 200, call(['action' => 'status'], ['cookie' => 'ladegams_editor=../../etc/passwd']), function (array $b): bool {
+expect('cookie with illegal session id is handled', 200, call(['action' => 'status'], ['cookie' => $cookieName . '=../../etc/passwd']), function (array $b): bool {
     return $b['authenticated'] === false && !isset($b['token']);
 });
 
@@ -335,6 +347,19 @@ expect_refused('hash: password over 200 characters is refused', call(['action' =
 expect_refused('hash: password with null byte is refused', call(['action' => 'hash', 'password' => "korrekt-pferd\0batterie-xx"]));
 check('wrong password types leave no PHP messages in the log', ($problems = log_problems($mark)) === '', $problems);
 
+// bcrypt kostet Rechenzeit: Ohne Anmeldung nur eine begrenzte Zahl Hashes.
+$hashState = $app . '/custom_backups/hash-state.json';
+for ($i = 0, $throttled = false; $i < 40 && !$throttled; $i++) {
+    [$status] = call(['action' => 'hash', 'password' => str_repeat('h', 16)], ['cookie' => false]);
+    $throttled = $status === 429;
+}
+check('hash is throttled after 30 requests', $throttled && $i === 30, "after $i requests");
+unlink($hashState);
+expect('hash works again after the window', 200, call(['action' => 'hash', 'password' => str_repeat('h', 16)], ['cookie' => false]));
+file_put_contents($hashState, 'kaputt');
+expect('corrupt hash counter counts as exhausted', 429, call(['action' => 'hash', 'password' => str_repeat('h', 16)], ['cookie' => false]));
+unlink($hashState);
+
 $password = 'korrekt-pferd-batterie';
 $setup = expect('hash returns an access file', 200, call(['action' => 'hash', 'password' => $password]), function (array $b): bool {
     return strpos($b['file'] ?? '', "return ['password_hash' => '") !== false;
@@ -348,7 +373,11 @@ expect('hash after setup is refused', 409, call(['action' => 'hash', 'password' 
 
 /* ---------------------------------------------------------------- Anmeldung */
 
-$yaml = (string) file_get_contents($app . '/custom_data.yaml');
+// Ohne eigene custom_data.yaml liefert load das Beispiel mit leerer Version.
+$yaml = (string) file_get_contents($app . '/custom_data.example.yaml');
+expect('load without custom_data.yaml returns the example', 200, call(['action' => 'load']), function (array $b) use ($yaml): bool {
+    return $b['yaml'] === $yaml && $b['version'] === '' && $b['example'] === true;
+});
 $save = function (string $base, array $extra = []) use ($yaml): array {
     return $extra + ['action' => 'save', 'yaml' => $yaml, 'base' => $base];
 };
@@ -385,6 +414,17 @@ $login = expect('login', 200, call(['action' => 'login', 'password' => $password
     return strlen($b['token'] ?? '') === 64;
 });
 $token = (string) ($login['token'] ?? '');
+$setCookie = implode("\n", array_filter($lastHeaders, function (string $line) use ($cookieName): bool {
+    return stripos($line, 'Set-Cookie: ' . $cookieName . '=') === 0;
+}));
+check('login sets the per-installation session cookie', $setCookie !== '' && $cookie !== '', $setCookie);
+check('session cookie is HttpOnly and SameSite=Strict', stripos($setCookie, 'HttpOnly') !== false && stripos($setCookie, 'SameSite=Strict') !== false, $setCookie);
+check('session cookie is bound to the app folder', stripos($setCookie, 'path=/;') !== false || stripos($setCookie, 'path=/') !== false, $setCookie);
+
+expect('first save creates custom_data.yaml', 200, call($save(''), ['token' => $token]));
+check('custom_data.yaml created from the example', (string) @file_get_contents($app . '/custom_data.yaml') === $yaml);
+check('first save makes no backup', glob($app . '/custom_backups/custom_data-*.yaml') === []);
+check('example file untouched', file_get_contents($app . '/custom_data.example.yaml') === file_get_contents($root . '/app/custom_data.example.yaml'));
 
 $loaded = expect('load returns yaml and version', 200, call(['action' => 'load']), function (array $b) use ($yaml): bool {
     return $b['yaml'] === $yaml && $b['version'] === hash('sha256', $yaml);
@@ -415,12 +455,25 @@ expect('logo upload', 200, call($logo('test-logo.png', $png), $auth), function (
     return $b['name'] === 'test-logo.png';
 });
 check('logo file written', is_file($app . '/custom_images/test-logo.png'));
-check('logo folder gets nosniff and sandbox', strpos((string) @file_get_contents($app . '/custom_images/.htaccess'), 'sandbox') !== false);
+$imageHtaccess = (string) @file_get_contents($app . '/custom_images/.htaccess');
+check('logo folder gets nosniff and sandbox', strpos($imageHtaccess, 'sandbox') !== false && strpos($imageHtaccess, 'nosniff') !== false
+    && strpos($imageHtaccess, '<IfModule mod_headers.c>') !== false && !preg_match('/^\s*(php_|Options|AddType|AddHandler|SetHandler|Rewrite)/mi', $imageHtaccess));
+check('no warning when the logo folder is protected', !isset(json_decode($lastRaw, true)['warning']));
 expect('same logo again is accepted', 200, call($logo('test-logo.png', $png), $auth));
 expect('other content under an existing name is refused', 409, call($logo('test-logo.png', base64_encode("\x89PNG\r\n\x1a\nanders")), $auth), function (array $b): bool {
     return ($b['reason'] ?? '') === 'exists';
 });
 expect('files placed by FTP are never overwritten', 409, call($logo('electra.png', $png), $auth));
+
+// Ordner voll: 300 Dateien. Platzhalter direkt anlegen, danach wieder entfernen.
+$fillers = [];
+for ($i = count(glob($app . '/custom_images/*')); $i < 300; $i++) {
+    $fillers[] = $file = $app . '/custom_images/filler-' . $i . '.png';
+    file_put_contents($file, 'x');
+}
+expect('logo folder quota of 300 files', 413, call($logo('one-too-many.png', $png), $auth));
+check('nothing written over the quota', !file_exists($app . '/custom_images/one-too-many.png'));
+array_map('unlink', $fillers);
 
 /* --------------------------------------------------------------------- SVG */
 
@@ -457,12 +510,12 @@ if (!class_exists('DOMDocument')) {
     $xhtml = 'xmlns:h="http://www.w3.org/1999/xhtml"';
 
     foreach (['bmw.svg', 'linzAg.svg'] as $shipped) {
-        $cleaned("shipped logo $shipped is kept", (string) file_get_contents($root . '/app/custom_images/' . $shipped), function (array $b, string $xml): bool {
+        $cleaned("shipped logo $shipped is kept", (string) file_get_contents($root . '/app/example_images/' . $shipped), function (array $b, string $xml): bool {
             return substr_count($xml, '<path') > 0;
         });
     }
     $cleaned('app logo with DOCTYPE is kept', (string) file_get_contents($root . '/app/images/logo.svg'), function (array $b, string $xml): bool {
-        return substr_count($xml, '<path') > 0;
+        return substr_count($xml, '<circle') > 0 && substr_count($xml, '<image') === 2 && substr_count($xml, '<use') === 2;
     });
     $cleaned('Illustrator entities are resolved', '<?xml version="1.0" encoding="utf-8"?>'
         . '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" ['
@@ -483,7 +536,8 @@ if (!class_exists('DOMDocument')) {
     $cleaned('event attributes are removed', '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><rect width="1" height="1" onclick="x()"/></svg>', function (array $b): bool {
         return in_array('@onload', $b['removed'], true);
     });
-    $cleaned('event attribute after a slash is removed', '<svg xmlns="http://www.w3.org/2000/svg"><rect/onclick="x()" width="1"/></svg>');
+    // Kein wohlgeformtes XML (Browser-HTML würde es als onclick lesen) – abgelehnt.
+    $refused('event attribute after a slash is refused', '<svg xmlns="http://www.w3.org/2000/svg"><rect/onclick="x()" width="1"/></svg>');
     $cleaned('animation is removed', $svg . '<a><set attributeName="href" to="javascript:alert(1)"/><animate attributeName="href" values="javascript:alert(1)"/></a></svg>');
     $cleaned('php processing instruction is removed', $svg . '<?php system($_GET["c"]); ?><rect width="1" height="1"/></svg>');
     $cleaned('comments are removed', $svg . '<!-- <script>alert(1)</script> --><rect width="1" height="1"/></svg>');
@@ -543,6 +597,11 @@ $backupCount = count(glob($app . '/custom_backups/custom_data-*.yaml'));
 expect('save over the last backed-up content', 200, call($save('', ['yaml' => $changed, 'force' => true]), $auth));
 check('no duplicate backup of identical content', count(glob($app . '/custom_backups/custom_data-*.yaml')) === $backupCount);
 expect('and back', 200, call($save('', ['force' => true]), $auth));
+for ($i = 0; $i < 22; $i++) {
+    call($save('', ['yaml' => $yaml . "\n# Runde $i\n", 'force' => true]), $auth);
+}
+check('at most 20 backups are kept', count(glob($app . '/custom_backups/custom_data-*.yaml')) === 20);
+expect('and back again', 200, call($save('', ['force' => true]), $auth));
 
 $backups = expect('backups are listed, newest first', 200, call(['action' => 'backups'], $auth), function (array $b): bool {
     $sorted = $b['backups'];
@@ -690,12 +749,21 @@ expect('lockout after repeated failures', 429, call(['action' => 'login', 'passw
 
 // Die Sperre gilt für alle: neue Session, kein Cookie, gefälschte Absenderadresse.
 expect('lockout holds without cookie', 429, call(['action' => 'login', 'password' => $password], ['cookie' => false]));
-expect('lockout holds with a made-up session id', 429, call(['action' => 'login', 'password' => $password], ['cookie' => 'ladegams_editor=' . bin2hex(random_bytes(16))]));
+expect('lockout holds with a made-up session id', 429, call(['action' => 'login', 'password' => $password], ['cookie' => $cookieName . '=' . bin2hex(random_bytes(16))]));
 foreach (['X-Forwarded-For: 203.0.113.' . random_int(1, 254), 'X-Real-IP: 198.51.100.7', 'Forwarded: for=192.0.2.60', 'Client-IP: 192.0.2.61'] as $spoof) {
     expect("lockout holds with $spoof", 429, call(['action' => 'login', 'password' => $password], ['cookie' => false, 'headers' => [$spoof]]));
 }
 expect('lockout holds with X-Forwarded-For and old cookie', 429, call(['action' => 'login', 'password' => $password], ['headers' => ['X-Forwarded-For: 127.0.0.2']]));
 expect('lockout holds with X-Forwarded-Proto https', 429, call(['action' => 'login', 'password' => $password], ['cookie' => false, 'headers' => ['X-Forwarded-Proto: https', 'X-Forwarded-For: 10.0.0.1']]));
+
+$loginState = $app . '/custom_backups/login-state.json';
+file_put_contents($loginState, '{"fails":');
+expect('corrupt login state counts as locked', 429, call(['action' => 'login', 'password' => $password], ['cookie' => false]));
+unlink($loginState);
+expect('login works again after the window', 200, call(['action' => 'login', 'password' => $password], ['cookie' => false]));
+call(['action' => 'login', 'password' => 'falsch-falsch-falsch'], ['cookie' => false]);
+$counted = json_decode((string) file_get_contents($loginState), true);
+check('failed login is counted', ($counted['fails'] ?? 0) === 1);
 
 /* ------------------------------------------------------- Kaputte Zugangsdatei */
 

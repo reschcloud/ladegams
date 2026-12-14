@@ -47,6 +47,10 @@ jobs:
         run: |
           mkdir -p dist
           cd app
+          # Operator data never ships: an update would overwrite it (ADR 0008).
+          for own in custom_data.yaml custom_images custom_editor.php custom_backups; do
+            if [ -e "$own" ]; then echo "::error::app/$own must not be in the release"; exit 1; fi
+          done
           zip -r -q ../dist/ladegams.zip .
       - uses: actions/upload-artifact@v7
         with:

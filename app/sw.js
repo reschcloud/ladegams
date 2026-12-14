@@ -15,9 +15,10 @@
  *  - Alle übrigen Dateien (CSS, JS, Logos, Bilder, Schriften) kommen aus dem
  *    Cache und werden im Hintergrund aktualisiert.
  *
- * Logos aus custom_images/ werden zusätzlich nach dem Laden der YAML über
- * eine Nachricht der Seite (app.js) in den Cache gelegt, damit sie auch
- * offline zur Verfügung stehen.
+ * Fehlt custom_data.yaml (frische Installation), zeigt die App das Beispiel
+ * custom_data.example.yaml. Logos aus custom_images/ und example_images/
+ * werden zusätzlich nach dem Laden der YAML über eine Nachricht der Seite
+ * (app.js) in den Cache gelegt, damit sie auch offline zur Verfügung stehen.
  *
  * GRUNDREGEL: Der Service Worker darf die App niemals kaputt machen. Schlägt
  * irgendetwas intern fehl (kein Cache-Speicher, privater Modus, Fehler im
@@ -49,6 +50,7 @@ const PRECACHE_URLS = [
   "manifest.webmanifest",
   "js-yaml/js-yaml.min.js",
   "custom_data.yaml",
+  "custom_data.example.yaml",
   "images/logo.svg",
   "images/favicon.svg",
   "images/favicon-16.png",
@@ -198,8 +200,9 @@ self.addEventListener("fetch", (event) => {
   }
   if (url.origin !== self.location.origin) return;
 
-  // Der Speicher-Endpunkt des Editors (editor-api.php) wird nie zwischengespeichert.
-  if (url.pathname.endsWith(".php")) return;
+  // Der Editor (editor.html, editor.js, editor-lib.js, editor-api.php) ist ein
+  // Wartungswerkzeug: nie zwischenspeichern, immer frisch vom Server.
+  if (url.pathname.endsWith(".php") || /\/editor(-lib)?\.(html|js)$/.test(url.pathname)) return;
 
   if (request.mode === "navigate") {
     event.respondWith(handleNavigation(event, request, url));

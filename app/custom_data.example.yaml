@@ -6,6 +6,10 @@
 # Alle Texte müssen entweder in "Anführungszeichen" gesetzt oder mit "|" begonnen werden!  #
 # -----------------------------------------------------------------------------------------#
 # Zuletzt aktualisiert: 2025-12-23
+#
+# BEISPIEL: Diese Datei wird mit jedem Update ersetzt. Die eigene Konfiguration heißt
+# custom_data.yaml (im Editor speichern oder diese Datei kopieren), eigene Logos gehören
+# nach custom_images/. Beides liefert kein Update aus, es bleibt also erhalten.
 
 
 # Seitenlogo und Überschriften:
@@ -28,23 +32,23 @@ meta:
 cards:
   bmw: &bmw
     name: "BMW Charging"
-    logo: "./custom_images/bmw.svg"
+    logo: "./example_images/bmw.svg"
 
   wienenergie: &wienenergie
     name: "Wien Energie"
-    logo: "./custom_images/wienEnergie.svg"
+    logo: "./example_images/wienEnergie.svg"
 
   salzburgag: &salzburgag
     name: "Salzburg AG"
-    logo: "./custom_images/salzburgAg.svg"
+    logo: "./example_images/salzburgAg.svg"
   
   adhoc: &adhoc
     name: "Ad-hoc"
-    logo: "./custom_images/adhoc.svg"
+    logo: "./example_images/adhoc.svg"
 
   # muster: &muster
   #   name: "Muster-Ladekarte"
-  #   logo: "./custom_images/muster.svg"
+  #   logo: "./example_images/muster.svg"
 
 
 # Ladestations-Betreiber:
@@ -59,7 +63,7 @@ cards:
 operators:
   - id: ionity
     name: "IONITY"
-    logo: "./custom_images/ionity.svg"
+    logo: "./example_images/ionity.svg"
     preferred_card: *bmw
     preferred_card_price: "0,45 €/kWh"
     preferred_card_info: ""
@@ -72,7 +76,7 @@ operators:
 
   - id: smatrics_dc
     name: "Smatrics (DC)"
-    logo: "./custom_images/smatrics.svg"
+    logo: "./example_images/smatrics.svg"
     preferred_card: *wienenergie
     preferred_card_price: "42 €/h"
     preferred_card_info: |
@@ -85,7 +89,7 @@ operators:
 
   - id: smatrics_ac
     name: "Smatrics (AC)"
-    logo: "./custom_images/smatrics.svg"
+    logo: "./example_images/smatrics.svg"
     preferred_card: *bmw
     preferred_card_price: "0,59 €/kWh"
     preferred_card_info: "⏱️ Blockiergebühr nach 4 h"
@@ -95,7 +99,7 @@ operators:
 
   - id: salzburgag
     name: "Salzburg AG"
-    logo: "./custom_images/salzburgAg.svg"
+    logo: "./example_images/salzburgAg.svg"
     preferred_card: *salzburgag
     preferred_card_price: |
       0,36 €/kWh AC
@@ -107,7 +111,7 @@ operators:
 
   - id: wienenergie
     name: "Wien Energie"
-    logo: "./custom_images/wienEnergie.svg"
+    logo: "./example_images/wienEnergie.svg"
     preferred_card: *wienenergie
     preferred_card_price: ""
     preferred_card_info: |
@@ -119,7 +123,7 @@ operators:
 
   - id: evn
     name: "EVN"
-    logo: "./custom_images/evn.svg"
+    logo: "./example_images/evn.svg"
     preferred_card: *bmw
     preferred_card_price: |
       0,49 €/kWh DC
@@ -133,7 +137,7 @@ operators:
 
   - id: mer
     name: "Mer"
-    logo: "./custom_images/mer.png"
+    logo: "./example_images/mer.png"
     preferred_card: *bmw
     preferred_card_price: "0,49 €/kWh"
     preferred_card_info: "⏱️ Blockiergebühr nach 30 min"
@@ -145,7 +149,7 @@ operators:
 
   - id: omv
     name: "OMV"
-    logo: "./custom_images/omv.svg"
+    logo: "./example_images/omv.svg"
     preferred_card: *wienenergie
     preferred_card_price: ""
     preferred_card_info: |
@@ -157,7 +161,7 @@ operators:
 
   - id: shell
     name: "Shell"
-    logo: "./custom_images/shell.svg"
+    logo: "./example_images/shell.svg"
     preferred_card: *wienenergie
     preferred_card_price: ""
     preferred_card_info: |
@@ -169,7 +173,7 @@ operators:
 
   - id: kelag
     name: "Kelag"
-    logo: "./custom_images/kelag.svg"
+    logo: "./example_images/kelag.svg"
     preferred_card: *bmw
     preferred_card_price: "0,64 €/kWh"
     preferred_card_info: "⏱️ Blockiergebühr nach 1 h"
@@ -180,7 +184,7 @@ operators:
 
   - id: andere
     name: "Andere Betreiber"
-    logo: "./custom_images/plug.svg"
+    logo: "./example_images/plug.svg"
     preferred_card: *bmw
     preferred_card_price: ""
     preferred_card_info: "Preis in der BMW-App prüfen!"
@@ -190,7 +194,7 @@ operators:
   
   # - id: muster
   #   name: "Musterbetreiber"
-  #   logo: "./custom_images/plug.svg"
+  #   logo: "./example_images/plug.svg"
   #   preferred_card: 
   #   preferred_card_price: "0,39 €/kWh"
   #   preferred_card_info: "Einzeiliger Infotext"

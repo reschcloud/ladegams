@@ -1,6 +1,6 @@
 # 0003 – Install and update by unpacking a release ZIP into the web root
 
-- Status: accepted
+- Status: superseded by [0008](0008-operator-data-outside-the-release.md)
 - Date: 2026-12-09
 
 ## Context

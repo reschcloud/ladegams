@@ -21,9 +21,9 @@ unzip ladegams.zip -d /pfad/zum/webroot
 ```
 
 Danach `https://<server>/` öffnen. Alle Pfade sind relativ: die App läuft auf jeder Domain
-und in jedem Unterverzeichnis, ohne dass eine URL eingetragen werden muss. Die
-mitgelieferte `custom_data.yaml` enthält Beispieldaten und wird als Nächstes angepasst
-(siehe [Konfiguration](#konfiguration)).
+und in jedem Unterverzeichnis, ohne dass eine URL eingetragen werden muss. Solange es keine
+eigene `custom_data.yaml` gibt, zeigt die App das mitgelieferte Beispiel
+`custom_data.example.yaml` (siehe [Konfiguration](#konfiguration)).
 
 ## Update
 
@@ -34,11 +34,15 @@ curl -fsSL https://github.com/reschcloud/ladegams/releases/latest/download/ladeg
 unzip -o ladegams.zip -d /pfad/zum/webroot
 ```
 
+Die eigenen Daten – `custom_data.yaml`, `custom_images/`, `custom_editor.php` und
+`custom_backups/` – sind nicht im ZIP und bleiben beim Entpacken unberührt. Das ZIP bringt nur
+das Beispiel mit (`custom_data.example.yaml`, `example_images/`), das bei jedem Update ersetzt
+wird.
+
 > [!IMPORTANT]
-> Vorher `custom_data.yaml` und `custom_images/` sichern und danach zurückkopieren – im ZIP
-> liegen Beispieldaten, die die eigene Konfiguration überschreiben. `custom_editor.php` und
-> `custom_backups/` (Zugang und Sicherungen des Editors) sind nicht im ZIP und bleiben
-> unberührt.
+> Bis Version 2.5.2 lagen `custom_data.yaml` und `custom_images/` im ZIP. Wer von einer
+> solchen Version kommt, ist mit dem neuen ZIP trotzdem sicher; nur ein älteres ZIP über
+> eine neue Installation zu entpacken, würde die eigene Konfiguration überschreiben.
 
 Was beim Update zu beachten ist, steht in den Release-Notes des jeweiligen Releases. Die App
 meldet neue Versionen selbst (siehe [Betrieb](#betrieb)); ein Zurückrollen gibt es nicht
@@ -60,8 +64,12 @@ automatisch, die vorherigen Dateien also vor dem Update kopieren.
 
 ## Konfiguration
 
-Die `custom_data.yaml` ist mit Beispielen für alle Eventualitäten befüllt. Passe sie nach
-deinen Bedürfnissen an und lege die Logos in `custom_images/` ab.
+Die eigene Konfiguration steht in `custom_data.yaml` neben `index.html`, eigene Logos in
+`custom_images/`. Am einfachsten entsteht sie im [Editor](#konfiguration-bearbeiten-editor):
+Er startet mit dem Beispiel, und das erste Speichern legt `custom_data.yaml` an. Von Hand:
+`custom_data.example.yaml` – mit Beispielen für alle Eventualitäten – als `custom_data.yaml`
+kopieren und anpassen. Die Beispiel-Logos in `example_images/` werden beim Update ersetzt;
+für eigene Logos immer `custom_images/` verwenden.
 
 ```yaml
 meta:
@@ -119,13 +127,15 @@ Gespeichert wird entweder direkt auf dem Server (mit PHP, siehe unten) oder als 
   welche Pfade auf dem Server fehlen.
 - **Herunterladen:** „ZIP herunterladen“ liefert `custom_data.yaml` und `custom_images/`
   zusammen – im Webroot entpacken, fertig. Ohne hochgeladene Logos genügt „Nur YAML
-  herunterladen“. Logos sind PNG, JPG, WebP oder SVG bis 2 MB.
+  herunterladen“. Logos sind PNG, JPG, WebP oder SVG bis 2 MB (weniger, wenn PHP auf dem
+  Server weniger annimmt). SVGs baut schon der Editor aus einer Liste erlaubter Elemente
+  neu auf, auch für das ZIP.
 - **Grenzen:** Kommentare der Originaldatei gehen beim Speichern verloren, unbekannte Felder
   bleiben erhalten. Die Seite ist auf `noindex` gesetzt und nicht Teil der App.
 
 ### Auf dem Server speichern
 
-Läuft auf dem Webserver PHP (ab 7.4, auf üblichem Webhosting praktisch immer), erscheint im
+Läuft auf dem Webserver PHP (ab 8.1, auf üblichem Webhosting praktisch immer), erscheint im
 Editor der Bereich „Auf dem Server speichern“. Die App selbst bleibt statisch; nur
 `editor-api.php` läuft auf dem Server und schreibt ausschließlich `custom_data.yaml`,
 Logos in `custom_images/` und Sicherungen in `custom_backups/`.
@@ -138,7 +148,9 @@ Logos in `custom_images/` und Sicherungen in `custom_backups/`.
 3. Seite neu laden, anmelden, bearbeiten, „Auf dem Server speichern“.
 
 - **Voraussetzungen:** HTTPS (zum Testen genügt `php -S`) und Schreibrechte des Webservers auf
-  den App-Ordner und `custom_images/`. Fehlen sie, sagt der Editor das. Für SVG-Logos braucht
+  den App-Ordner und `custom_images/` – mehr nicht: Ordner außerhalb der App braucht er
+  nicht, die übrigen App-Dateien dürfen schreibgeschützt sein. Fehlen Rechte, sagt der
+  Editor das. Für SVG-Logos braucht
   PHP die Erweiterung `dom` (auf Webhosting Standard); ohne sie gehen nur PNG, JPG und WebP.
 - **Logos:** werden einzeln hochgeladen und nie überschrieben – auch keine, die per FTP
   abgelegt wurden. Gibt es den Namen schon, bekommt das neue Logo `-2`, `-3` … angehängt.
@@ -155,14 +167,29 @@ Logos in `custom_images/` und Sicherungen in `custom_backups/`.
   nach, bevor er überschreibt.
 - **Passwort vergessen oder ändern:** Datei `custom_editor.php` löschen, Seite neu laden und
   eine neue erzeugen. Alle Anmeldungen enden damit.
+- **Nur eigene Zugangsdateien:** Eine `custom_editor.php` immer selbst im eigenen Editor
+  erzeugen. Wer eine fertige Datei schickt („bitte nur hochladen“), kennt das Passwort dazu
+  und könnte danach die Konfiguration ändern.
 - **Schutz:** Nach zehn Fehlversuchen ist die Anmeldung für 15 Minuten gesperrt – für alle,
   auch für dich; FTP und die App bleiben davon unberührt. In `custom_images/` legt der
   Server eine `.htaccess` ab, die Logos bei direktem Aufruf nur als Bild ausliefert (Apache;
   meldet der Editor danach einen Fehler 500, diese Datei per FTP löschen).
-- **Abschalten:** `custom_editor.php` löschen – oder `editor-api.php`, dann bleibt nur der
-  Download.
+- **Abschalten:** `custom_editor.php` löschen (oder nie anlegen) – ohne Zugangsdatei kann
+  niemand speichern, auch nicht nach einem Update. `editor-api.php` zusätzlich zu löschen
+  geht auch, die Datei kommt aber mit jedem Update wieder.
 - **Ohne PHP** (nginx, Caddy, reiner Datei-Server) bleibt der Bereich ausgeblendet. Dort
   keine `custom_editor.php` ablegen: Ohne PHP würde sie als Text ausgeliefert.
+- **nginx mit PHP:** nginx liest keine `.htaccess`. Damit Sicherungen nicht abrufbar sind
+  und Logos dieselben Schutz-Header bekommen wie unter Apache, in den `server`-Block (Pfade
+  bei einer Installation im Unterordner anpassen):
+
+  ```nginx
+  location ^~ /custom_backups/ { deny all; }
+  location ^~ /custom_images/ {
+      add_header X-Content-Type-Options "nosniff" always;
+      add_header Content-Security-Policy "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox" always;
+  }
+  ```
 
 Die Abwägung dahinter steht in [ADR 0007](docs/adr/0007-editor-save-endpoint.md).
 
@@ -189,7 +216,7 @@ ladegams.example.org {
 ### Offline-Nutzung
 
 Ein Service Worker (`app/sw.js`) speichert beim ersten Aufruf die App, die Schriften, die
-`custom_data.yaml` und alle darin verlinkten Logos. Solange eine Verbindung besteht, werden
+`custom_data.yaml` (bzw. das Beispiel) und alle darin verlinkten Logos. Solange eine Verbindung besteht, werden
 `index.html`, `info.html` und `custom_data.yaml` immer frisch vom Server geholt – Änderungen
 an der Konfiguration sind also sofort sichtbar. Der Speicher lässt sich nicht abschalten und
 wird bei der nächsten Verbindung aktualisiert.
@@ -199,15 +226,18 @@ wird bei der nächsten Verbindung aktualisiert.
 Die Info-Seite zeigt unten die installierte Version. Ist ein neues Release verfügbar, steht
 dort „Version X.Y.Z ist verfügbar“ mit Link und Update-Schritt; der Hinweis lässt sich pro
 Version ausblenden. Die Prüfung läuft höchstens einmal pro Tag gegen die GitHub-API und
-sendet nichts außer den üblichen HTTP-Headern; über das Kästchen „Nach Updates suchen“ ist
-sie abschaltbar.
+sendet nichts außer den üblichen HTTP-Headern – darunter, wie bei jeder Anfrage an eine
+fremde Adresse, `Origin` mit der Adresse der Installation; über das Kästchen „Nach Updates
+suchen“ ist sie abschaltbar.
 
 ### Fehlersuche
 
 - **Seite ohne Styling, leeres Auswahlfeld:** Fast immer lädt der Server `style.css` oder
   `app.js` nicht aus. Prüfe im Browser unter „Netzwerk“, ob die Dateien mit 200 ankommen.
-- **„Daten nicht verfügbar“:** `custom_data.yaml` fehlt oder ist nicht ladbar (Pfad,
-  Schreibrechte, YAML-Fehler). `node scripts/check.js` zeigt die Ursache.
+- **„Daten nicht verfügbar“:** `custom_data.yaml` ist nicht ladbar (Leserechte,
+  YAML-Fehler). Den Fehler zeigt der Editor beim Öffnen der Datei.
+- **Beispieldaten statt der eigenen:** Es gibt keine `custom_data.yaml` neben `index.html`
+  (Name und Groß-/Kleinschreibung prüfen).
 - **Alte Inhalte nach dem Update:** Die installierte PWA hält die Dateien im Cache. Einmal
   neu laden; bleibt es alt, unter „Website-Daten“ bzw. in den DevTools den Service Worker
   abmelden.
@@ -241,5 +271,5 @@ werden. Ohne jede Gewährleistung.
 
 Mitgelieferte Fremdbestandteile (js-yaml, SUSE-Font) behalten ihre Lizenzen:
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Die Marken- und Betreiberlogos in
-`app/custom_images/` sind Eigentum der jeweiligen Rechteinhaber und nicht von der EUPL
+`app/example_images/` sind Eigentum der jeweiligen Rechteinhaber und nicht von der EUPL
 abgedeckt.

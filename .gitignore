@@ -1,4 +1,7 @@
 .DS_Store
-# Operator data created on a server by the editor endpoint – never part of the repository
+# Operator data (own configuration, logos, editor access, backups) – never part of the
+# repository or the release ZIP (ADR 0008)
+app/custom_data.yaml
+app/custom_images/
 app/custom_editor.php
 app/custom_backups/

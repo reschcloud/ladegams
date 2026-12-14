@@ -10,6 +10,7 @@
 #
 # - Dependabot alerts (vulnerability alerts for the dependency graph)
 # - Dependabot security updates (pull requests that fix vulnerable dependencies)
+# - Private vulnerability reporting (the channel SECURITY.md points to)
 # Needs the GitHub CLI (gh), signed in with admin rights on the repository.
 set -eu
 
@@ -21,14 +22,17 @@ CHECK=""
 
 alerts_on() { gh api -X GET "repos/$REPO/vulnerability-alerts" >/dev/null 2>&1; }  # 204 = on, 404 = off
 fixes_on() { [ "$(gh api "repos/$REPO/automated-security-fixes" -q .enabled 2>/dev/null)" = true ]; }
+reports_on() { [ "$(gh api "repos/$REPO/private-vulnerability-reporting" -q .enabled 2>/dev/null)" = true ]; }
 
 if [ -z "$CHECK" ]; then
   gh api -X PUT "repos/$REPO/vulnerability-alerts" >/dev/null || die "could not switch on Dependabot alerts"
   gh api -X PUT "repos/$REPO/automated-security-fixes" >/dev/null || die "could not switch on Dependabot security updates"
+  gh api -X PUT "repos/$REPO/private-vulnerability-reporting" >/dev/null || die "could not switch on private vulnerability reporting"
 fi
 
 status=0
 if alerts_on; then echo "✓ Dependabot alerts: on"; else echo "✗ Dependabot alerts: off"; status=1; fi
 if fixes_on; then echo "✓ Dependabot security updates: on"; else echo "✗ Dependabot security updates: off"; status=1; fi
+if reports_on; then echo "✓ Private vulnerability reporting: on"; else echo "✗ Private vulnerability reporting: off"; status=1; fi
 [ "$status" -eq 0 ] || echo "  Switch on: ./scripts/github-settings.sh (or Settings → Code security on GitHub)"
 exit "$status"
