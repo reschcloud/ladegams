@@ -1198,6 +1198,9 @@ html:has(.page-editor){ scroll-padding-top: 104px; scroll-padding-bottom: 24px; 
 
 .ed-grid--card .ed-logo{ margin-top: 0; min-height: 44px; }
 
+/* Web-verwaltet: ohne Pfadfeld nur Name und Logo-Knöpfe */
+.ed-grid--card.ed-grid--plain{ grid-template-columns: minmax(0,1fr) auto; }
+
 /* Empfohlene Karte | Tauschen | Alternative – wie in der App nebeneinander */
 .ed-slots{
   display: grid;
@@ -1353,7 +1356,8 @@ body.ed-dragging::after{
   .ed-slots{ grid-template-columns: 1fr; }
   .ed-swap{ justify-self: center; }
 
-  .ed-grid--card{ grid-template-columns: 1fr; }
+  .ed-grid--card,
+  .ed-grid--card.ed-grid--plain{ grid-template-columns: 1fr; }
 
   /* Mobil keine Vorschau: die App selbst ist dort die Vorschau. */
   .ed-panel--preview{ display: none; }

@@ -246,6 +246,33 @@ if (data) {
     }
   }
 
+  // Web-verwaltet: IDs vergibt und repariert der Editor; Meldungen nennen keine Pfade.
+  {
+    const model = editorLib.toModel({
+      operators: [
+        { id: "a", name: "A" },
+        { id: "a", name: "Zweite A" },
+        { id: "", name: "Ohne" },
+        { id: "mit leer", name: "Leer" },
+        { id: "station5", name: "Fünf", logo: "https://tracker.example/x.png" }
+      ]
+    });
+    const changed = editorLib.repairOperatorIds(model);
+    const ids = model.operators.map((op) => op.id);
+    if (changed !== 3 || ids[0] !== "a" || ids[4] !== "station5" || new Set(ids).size !== ids.length ||
+        ids.some((id) => !id || /\s/.test(id))) {
+      fail(`app/editor-lib.js: repairOperatorIds ergibt ${JSON.stringify(ids)} (${changed} geändert)`);
+    }
+    if (model.operators.some((op) => op.id === editorLib.newOperatorId(model))) {
+      fail("app/editor-lib.js: newOperatorId vergibt eine vorhandene ID");
+    }
+    for (const issue of editorLib.validate(model, { plain: true })) {
+      if (/ID|Schlüssel|custom_images|tracker\.example|\.\//.test(issue.message)) {
+        fail(`app/editor-lib.js: Meldung ohne Pfade nennt doch einen: ${issue.message}`);
+      }
+    }
+  }
+
   // Unbekannte Zusatzfelder: ungewöhnliche Schlüssel bleiben Schlüssel, und ein
   // Alias, der auf sich selbst zeigt, darf den Editor nicht abstürzen lassen.
   try {

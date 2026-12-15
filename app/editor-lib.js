@@ -383,7 +383,15 @@
 
   /* ----------------------------------------------------------- Prüfungen */
 
-  function validate(model) {
+  // options.plain: Meldungen ohne Dateipfade, IDs und Schlüssel (web-verwaltet;
+  // dort pflegt der Editor IDs und Logo-Pfade selbst).
+  function validate(model, options) {
+    const plain = Boolean(options && options.plain);
+    const localLogo = plain ? LOCAL_LOGO_PLAIN : LOCAL_LOGO;
+    const notImage = (path) =>
+      plain
+        ? "Das Logo ist kein Bild im Format SVG, PNG, JPG oder WebP – bitte eine andere Datei hochladen."
+        : `Logo „${path}“ ist kein Pfad auf .svg, .png, .jpg oder .webp.`;
     const issues = [];
     const add = (level, where, message) => issues.push({ level, where, message });
     const meta = model.meta || {};
@@ -406,11 +414,11 @@
       const where = `Ladekarte ${index + 1}`;
       if (!str(card.name).trim()) add("error", where, "Name fehlt.");
       if (!str(card.logo).trim()) add("warn", where, "Ohne Logo zeigt die Karte nur den Namen.");
-      else if (!isLocalPath(card.logo)) add("error", where, LOCAL_LOGO);
-      else if (!isImagePath(card.logo)) {
-        add("warn", where, `Logo „${card.logo}“ ist kein Pfad auf .svg, .png, .jpg oder .webp.`);
+      else if (!isLocalPath(card.logo)) add("error", where, localLogo);
+      else if (!isImagePath(card.logo)) add("warn", where, notImage(card.logo));
+      if (cardKeys.has(card.key)) {
+        add("error", where, plain ? "Die Karte ist doppelt vorhanden." : `Schlüssel „${card.key}“ ist doppelt.`);
       }
-      if (cardKeys.has(card.key)) add("error", where, `Schlüssel „${card.key}“ ist doppelt.`);
       cardKeys.add(card.key);
     });
 
@@ -426,10 +434,8 @@
       else if (ids.has(id)) add("error", where, `ID „${id}“ ist doppelt.`);
       ids.add(id);
 
-      if (str(op.logo).trim() && !isLocalPath(op.logo)) add("error", where, LOCAL_LOGO);
-      else if (str(op.logo).trim() && !isImagePath(op.logo)) {
-        add("warn", where, `Logo „${op.logo}“ ist kein Pfad auf .svg, .png, .jpg oder .webp.`);
-      }
+      if (str(op.logo).trim() && !isLocalPath(op.logo)) add("error", where, localLogo);
+      else if (str(op.logo).trim() && !isImagePath(op.logo)) add("warn", where, notImage(op.logo));
 
       for (const [slot, label] of [
         [op.preferred, "Empfohlene Karte"],
@@ -463,6 +469,10 @@
     "Logos müssen auf diesem Server liegen (z. B. ./custom_images/logo.png) – " +
     "die App lädt nichts von fremden Servern.";
 
+  const LOCAL_LOGO_PLAIN =
+    "Das Logo liegt nicht auf diesem Server – bitte eine Logo-Datei hochladen. " +
+    "Die App lädt nichts von fremden Servern.";
+
   // Relativer Pfad auf diesem Server: kein Schema (https:, data: …), kein //host.
   function isLocalPath(path) {
     const text = str(path).trim();
@@ -478,6 +488,29 @@
     let n = (model.cards || []).length + 1;
     while (taken.has(`karte${n}`)) n += 1;
     return `karte${n}`;
+  }
+
+  // Neue Stations-ID: "station<n>", frei unter den vorhandenen.
+  function newOperatorId(model) {
+    const taken = new Set((model.operators || []).map((op) => str(op.id).trim()));
+    let n = (model.operators || []).length + 1;
+    while (taken.has(`station${n}`)) n += 1;
+    return `station${n}`;
+  }
+
+  // Leere, doppelte oder Leerzeichen enthaltende IDs ersetzen – für die
+  // web-verwaltete Ansicht, in der niemand IDs sieht. Die erste gültige ID
+  // bleibt stehen. Ergebnis: Anzahl der geänderten IDs.
+  function repairOperatorIds(model) {
+    const taken = new Set();
+    const bad = [];
+    for (const op of model.operators || []) {
+      const id = str(op.id).trim();
+      if (!id || /\s/.test(id) || taken.has(id)) bad.push(op);
+      else taken.add(id);
+    }
+    for (const op of bad) op.id = uniqueKey(slugify(op.name, "station"), taken);
+    return bad.length;
   }
 
   function isImagePath(path) {
@@ -771,6 +804,8 @@
     isImagePath,
     isLocalPath,
     newCardKey,
+    newOperatorId,
+    repairOperatorIds,
     sanitizeSvg,
     svgTextProblem,
     SVG_ELEMENTS,

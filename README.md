@@ -120,7 +120,8 @@ ab (oben rechts angezeigt; ein Tooltip erklärt sie):
   herunterladen und per FTP auf den Server legen. Das ist der Ausgangszustand.
 - **Web-verwaltet:** anmelden, bearbeiten, direkt auf dem Server speichern, mit
   Sicherungen. Herunterladen gibt es hier nur noch als „Als YAML exportieren“ zur
-  Sicherungskopie.
+  Sicherungskopie. IDs, Dateinamen und Pfade zeigt der Editor hier nicht: Er vergibt sie
+  selbst, Logos werden nur hochgeladen, ersetzt oder entfernt.
 
 Umschalten geht nur mit Zugriff auf den Server: Web-verwaltet ist eine Installation genau
 dann, wenn neben `index.html` eine Zugangsdatei `custom_editor.php` liegt (siehe unten).

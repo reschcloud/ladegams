@@ -130,6 +130,10 @@ python3 -m http.server 8000 --directory app
   downloads plus the collapsed switch section. In web-managed mode it shows only login,
   save, backups and the export link. Mark mode-specific elements in `editor.html` with
   `data-mode="manual|web"`; never add a way to switch modes from the browser.
+  Web-managed mode shows no IDs, file names or paths (`plainView()` in `editor.js`,
+  `validate(model, { plain: true })`): the editor assigns station IDs itself, repairs
+  empty, duplicate or blank-containing ones on load (`repairOperatorIds`) and handles
+  logos only by upload, replace and remove. The YAML structure stays the same.
 - Preserve the deployed `custom_data.yaml`, `custom_images/`, `custom_editor.php` and
   `custom_backups/` during upgrades – they are the operator's data, not the project's, and
   never in the repository or the release ZIP (`.gitignore`, ADR 0008). The release workflow

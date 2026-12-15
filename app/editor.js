@@ -272,13 +272,17 @@
   function logoRow(kind, index, value) {
     const file = logoFiles.get(value);
     const status = logoStatus.get(value);
+    const web = plainView();
     const note = file
-      ? `angehängt: ${esc(file.name)}`
+      ? web
+        ? `neu: ${esc(file.name)} – wird beim Speichern hochgeladen`
+        : `angehängt: ${esc(file.name)}`
       : status === "ok"
-        ? "auf dem Server vorhanden"
+        ? web ? "" : "auf dem Server vorhanden"
         : status === "missing"
-          ? "auf dem Server nicht gefunden"
+          ? web ? "Logo fehlt auf dem Server – bitte neu hochladen" : "auf dem Server nicht gefunden"
           : "";
+    const pickLabel = web ? (value ? "Logo ersetzen …" : "Logo hochladen …") : "Logo-Datei …";
 
     // Ein echter Button öffnet die (unsichtbare) Dateiauswahl – so geht es auch
     // mit der Tastatur.
@@ -287,14 +291,19 @@
         <input type="file" class="sr-only" tabindex="-1" aria-hidden="true"
                accept="${LOGO_EXTENSIONS.join(",")}" data-logo="${kind}" data-index="${index}">
         <button type="button" class="ed-button ed-button--small" data-action="logo-pick"
-                data-kind="${kind}" data-index="${index}">Logo-Datei …</button>
+                data-kind="${kind}" data-index="${index}">${pickLabel}</button>
         <span class="ed-fileinfo ${status === "missing" ? "ed-fileinfo--bad" : ""}">${note}</span>
         ${file
           ? `<button type="button" class="ed-button ed-button--small ed-button--ghost"
                      data-action="logo-detach" data-kind="${kind}" data-index="${index}">
                Anhang entfernen
              </button>`
-          : ""}
+          : web && value
+            ? `<button type="button" class="ed-button ed-button--small ed-button--ghost"
+                       data-action="logo-clear" data-kind="${kind}" data-index="${index}">
+                 Logo entfernen
+               </button>`
+            : ""}
       </div>
     `;
   }
@@ -356,16 +365,16 @@
       <div class="ed-item ed-item--card">
         ${itemHead("card", index, model.cards.length, title, "", card.logo, true, false)}
         <div class="ed-item-body">
-          <div class="ed-grid ed-grid--card">
+          <div class="ed-grid ed-grid--card${plainView() ? " ed-grid--plain" : ""}">
             <label class="ed-field">
               <span>Name</span>
               <input type="text" data-bind="cards.${index}.name" value="${esc(card.name)}">
             </label>
-            <label class="ed-field">
+            ${plainView() ? "" : `<label class="ed-field">
               <span>Logo-Pfad</span>
               <input type="text" data-bind="cards.${index}.logo" value="${esc(card.logo)}"
                      placeholder="./custom_images/karte.svg">
-            </label>
+            </label>`}
             ${logoRow("cards", index, card.logo)}
           </div>
         </div>
@@ -375,12 +384,17 @@
       .join("");
   }
 
+  // Anzeigename einer Karte; ohne Namen "Karte <n>" statt des internen Schlüssels.
+  function cardLabel(card) {
+    return card.name || `Karte ${model.cards.indexOf(card) + 1}`;
+  }
+
   function cardOptions(selected) {
     const options = [`<option value="">— keine —</option>`];
     for (const card of model.cards) {
       options.push(
         `<option value="${esc(card.key)}"${card.key === selected ? " selected" : ""}>${esc(
-          card.name || card.key
+          cardLabel(card)
         )}</option>`
       );
     }
@@ -413,7 +427,7 @@
     return [op.preferred.card, op.fallback.card]
       .map((key) => {
         const card = model.cards.find((entry) => entry.key === key);
-        return card ? card.name || card.key : "—";
+        return card ? cardLabel(card) : "—";
       })
       .join(" / ");
   }
@@ -444,21 +458,21 @@
             <span>Name</span>
             <input type="text" data-bind="operators.${index}.name" value="${esc(op.name)}">
           </label>
-          <label class="ed-field">
+          ${plainView() ? "" : `<label class="ed-field">
             <span>ID</span>
             <input type="text" data-bind="operators.${index}.id" value="${esc(op.id)}"
                    aria-describedby="opIdNote${index}">
             <small class="ed-note" id="opIdNote${index}">Intern, muss eindeutig sein.</small>
-          </label>
+          </label>`}
         </div>
 
         <div class="ed-grid">
           <div>
-            <label class="ed-field">
+            ${plainView() ? `<span class="ed-field"><span>Logo</span></span>` : `<label class="ed-field">
               <span>Logo-Pfad</span>
               <input type="text" data-bind="operators.${index}.logo" value="${esc(op.logo)}"
                      placeholder="./custom_images/betreiber.svg">
-            </label>
+            </label>`}
             ${logoRow("operators", index, op.logo)}
           </div>
           <label class="ed-field">
@@ -564,7 +578,7 @@
 
   function renderIssues() {
     const box = $("issues");
-    const issues = L.validate(model);
+    const issues = checkModel();
     const errors = issues.filter((issue) => issue.level === "error").length;
     const warnings = issues.length - errors;
 
@@ -631,7 +645,7 @@
   }
 
   function updateButtons() {
-    const issues = L.validate(model);
+    const issues = checkModel();
     const errors = issues.some((issue) => issue.level === "error");
     const logoCount = attachedLogos().length;
     const withLogos = logoCount > 0;
@@ -698,6 +712,7 @@
       dirty = false;
       showDirty();
       $("fileInfo").textContent = name || "";
+      prepareWebView();
       renderAll();
       return true;
     } catch (err) {
@@ -893,7 +908,7 @@
       if (
         users.length &&
         !window.confirm(
-          `„${card.name || card.key}“ ist ${users.length} Ladestation(en) zugeordnet. ` +
+          `„${cardLabel(card)}“ ist ${users.length} Ladestation(en) zugeordnet. ` +
             "Trotzdem löschen? Dort steht danach „— keine —“."
         )
       ) {
@@ -910,10 +925,16 @@
       if (!entry) return;
       logoFiles.delete(entry.logo);
       entry.logo = "";
+    } else if (action === "logo-clear") {
+      // Nur der Verweis fällt weg; die Datei bleibt auf dem Server (der Endpunkt löscht nie).
+      const kind = button.getAttribute("data-kind");
+      const entry = kind === "cards" ? model.cards[index] : model.operators[index];
+      if (!entry) return;
+      entry.logo = "";
     }
     else if (action === "add-operator") {
       model.operators.push({
-        id: `station${model.operators.length + 1}`,
+        id: L.newOperatorId(model),
         name: "",
         logo: "",
         operator_info: "",
@@ -1041,7 +1062,9 @@
     renderAll();
   });
 
-  $("logoCheckButton").addEventListener("click", async () => {
+  $("logoCheckButton").addEventListener("click", () => checkLogos());
+
+  async function checkLogos() {
     logoStatus.clear();
     const paths = new Set();
     for (const card of model.cards) if (card.logo) paths.add(card.logo);
@@ -1066,7 +1089,7 @@
 
     renderCards();
     renderOperators();
-  });
+  }
 
   $("toggleYaml").addEventListener("click", () => {
     const output = $("yamlOutput");
@@ -1177,6 +1200,27 @@
     badge.textContent = mode === "web" ? "Web-verwaltet" : "Manuell (YAML)";
     badge.classList.toggle("ed-mode--web", mode === "web");
     $("modeTip").textContent = MODE_TIPS[mode];
+    prepareWebView();
+    if (model) renderAll();
+  }
+
+  // Web-verwaltet zeigt keine IDs und Dateipfade (plainView): Der Editor vergibt
+  // IDs selbst, repariert ungültige und prüft die Logos von sich aus.
+  function plainView() {
+    return mode === "web";
+  }
+
+  function checkModel() {
+    return L.validate(model, { plain: plainView() });
+  }
+
+  function prepareWebView() {
+    if (!plainView() || !model) return;
+    if (L.repairOperatorIds(model)) {
+      dirty = true;
+      showDirty();
+    }
+    checkLogos();
   }
 
   const MODE_TIPS = {
@@ -1186,8 +1230,8 @@
       "Server ist aus.",
     web:
       "Dieser Editor speichert direkt auf dem Server – nach der Anmeldung mit dem " +
-      "Passwort der Installation, mit Sicherungen. Aktiv, weil auf dem Server die " +
-      "Zugangsdatei custom_editor.php liegt; zurück zu „Manuell“ geht nur per FTP."
+      "Passwort der Installation, mit Sicherungen. IDs und Dateinamen vergibt der " +
+      "Editor selbst. Zurück zu „Manuell“ geht nur über den Server (FTP)."
   };
 
   // Tooltip der Betriebsart: Esc blendet ihn aus (WCAG 1.4.13), bis Maus oder
@@ -1284,7 +1328,7 @@
 
     showOnly("serverActions");
     hint.innerHTML =
-      "Speichert <code>custom_data.yaml</code> und neue Logos direkt auf dem Server. " +
+      "Speichert die Konfiguration und neue Logos direkt auf dem Server. " +
       "Vorhandene Logos werden nie überschrieben; die vorige Fassung bleibt als Sicherung.";
     if (!server.writable) {
       serverMessage(
@@ -1419,11 +1463,11 @@
         current = next;
       }
     }
-    throw new Error(`Für „${path}“ ließ sich kein freier Dateiname finden.`);
+    throw new Error(`Für das Logo „${file.name}“ ließ sich kein freier Dateiname finden.`);
   }
 
   async function saveToServer(force, retried) {
-    if (saving || L.validate(model).some((issue) => issue.level === "error")) return;
+    if (saving || checkModel().some((issue) => issue.level === "error")) return;
 
     if (serverVersion === null && !force) {
       const ok = window.confirm(
@@ -1488,8 +1532,8 @@
         const overwrite = window.confirm(
           "Jemand hat die Konfiguration auf dem Server inzwischen geändert. Trotzdem mit " +
             "dieser Fassung überschreiben? Die andere Fassung bleibt als Sicherung erhalten.\n\n" +
-            "Abbrechen: nichts speichern. Tipp: Erst „Nur YAML herunterladen“, um die eigenen " +
-            "Änderungen zu behalten, dann „Vom Server laden“."
+            "Abbrechen: nichts speichern. Tipp: Erst „Als YAML exportieren“, um die eigenen " +
+            "Änderungen zu behalten, dann „Neu vom Server laden“."
         );
         if (overwrite) {
           saving = false;
