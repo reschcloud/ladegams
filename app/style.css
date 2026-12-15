@@ -1286,6 +1286,69 @@ html:has(.page-editor){ scroll-padding-top: 104px; scroll-padding-bottom: 24px; 
 
 .ed-empty p{ margin: 0; }
 
+/* ----- Vorhandenes Logo wählen ----- */
+.ed-dialog{
+  width: min(620px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  padding: 20px;
+  border: 1px solid var(--ed-line);
+  border-radius: var(--r);
+  background: var(--bg0);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+.ed-dialog::backdrop{
+  background: rgba(20,22,30,.45);
+  backdrop-filter: blur(2px);
+}
+
+.ed-logo-choices{
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+}
+
+.ed-logo-choice{
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--ed-line);
+  border-radius: var(--r2);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--f-medium);
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+}
+
+.ed-logo-choice:not([disabled]):hover{ border-color: var(--text); }
+
+.ed-logo-choice[disabled]{
+  cursor: default;
+  border-style: dashed;
+}
+
+.ed-logo-choice img{
+  width: 100%;
+  height: 56px;
+  object-fit: contain;
+  padding: 6px;
+  border-radius: var(--r3);
+  background: whitesmoke;
+}
+
+.ed-logo-choice-users{ overflow-wrap: anywhere; }
+
+.ed-logo-choice-note{
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
 /* ----- Vorschau, YAML ----- */
 .ed-preview{ padding: 4px 0 0; }
 

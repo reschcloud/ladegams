@@ -1,6 +1,6 @@
 # 0007 – Save the configuration from the editor through an optional PHP endpoint
 
-- Status: accepted; operating modes amended by [0009](0009-two-operating-modes.md)
+- Status: accepted; operating modes amended by [0009](0009-two-operating-modes.md), logo list added by [0010](0010-list-logos-on-the-server.md)
 - Date: 2026-12-14
 
 ## Context

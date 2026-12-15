@@ -218,6 +218,18 @@
         </details>
       </div>
     </div>
+
+    <!-- Vorhandenes Logo wählen: alle Logos, die die Konfiguration schon verwendet,
+         dazu neue, noch nicht gespeicherte. Esc oder "Abbrechen" schließt. -->
+    <dialog id="logoDialog" class="ed-dialog" aria-labelledby="logoDialogTitle">
+      <div class="ed-head">
+        <h2 class="ed-h2" id="logoDialogTitle">Vorhandenes Logo wählen</h2>
+        <button type="button" class="ed-button ed-button--ghost ed-button--small" id="logoDialogClose">
+          Abbrechen
+        </button>
+      </div>
+      <div id="logoChoices" class="ed-logo-choices"></div>
+    </dialog>
   </main>
 
 <!-- Footer wie auf der Info-Seite (footer.js); Links aus der Konfiguration auf dem Server -->

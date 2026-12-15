@@ -123,6 +123,11 @@ ab (oben rechts angezeigt; ein Tooltip erklärt sie):
   Sicherungskopie. IDs, Dateinamen und Pfade zeigt der Editor hier nicht: Er vergibt sie
   selbst, Logos werden nur hochgeladen, ersetzt oder entfernt.
 
+Logos, die schon in der Konfiguration verwendet werden, lassen sich in beiden Betriebsarten
+über „Vorhandenes …“ erneut wählen – etwa wenn Ladestation und Ladekarte dasselbe Logo
+haben. Web-verwaltet zeigt die Auswahl nach der Anmeldung auch Logos, die auf dem Server
+liegen, aber gerade nicht verwendet werden. So wird nichts doppelt hochgeladen.
+
 Umschalten geht nur mit Zugriff auf den Server: Web-verwaltet ist eine Installation genau
 dann, wenn neben `index.html` eine Zugangsdatei `custom_editor.php` liegt (siehe unten).
 Löschen oder Umbenennen dieser Datei (z. B. in `custom_editor.php.off`) macht sie wieder

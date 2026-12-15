@@ -19,6 +19,9 @@
  *   - custom_images/.htaccess             (nosniff und Sandbox für direkte Aufrufe)
  *   - custom_backups/                     (Sicherungen, Anmeldestatus, Sperrdatei)
  *
+ * Gelesen wird nach der Anmeldung außerdem die Liste der Logos in custom_images/
+ * (nur Namen, die auch hochgeladen werden dürften; ADR 0010).
+ *
  * Schutz: ein Passwort je Installation (nur als Hash in custom_editor.php),
  * Session-Cookie (HttpOnly, SameSite=Strict, Secure), Pflicht-Header
  * gegen CSRF plus Token je Session, Sperre nach Fehlversuchen, HTTPS-Pflicht
@@ -901,6 +904,26 @@ function action_backups(array $config): void
     respond(200, ['ok' => true, 'backups' => is_dir(BACKUP_DIR) ? backup_names() : []]);
 }
 
+// Logos, die schon auf dem Server liegen – zum erneuten Verwenden im Editor (ADR 0010).
+// Nur Namen, die LOGO_NAME erfüllt (also nie .htaccess, nie "x.php.png"), nur echte
+// Dateien, keine Links, höchstens MAX_IMAGE_FILES. Nur lesen, nichts schreiben.
+function action_logos(array $config): void
+{
+    require_auth($config);
+    $names = [];
+    foreach (scandir(IMAGE_DIR) ?: [] as $name) {
+        $file = IMAGE_DIR . '/' . $name;
+        if (preg_match(LOGO_NAME, $name) && is_file($file) && !is_link($file)) {
+            $names[] = $name;
+        }
+        if (count($names) >= MAX_IMAGE_FILES) {
+            break;
+        }
+    }
+    natcasesort($names);
+    respond(200, ['ok' => true, 'logos' => array_values($names)]);
+}
+
 // Ein Logo je Anfrage: So bleibt jede Anfrage unter dem PHP-Limit post_max_size.
 // Vorhandene Dateien werden nie überschrieben (außer mit identischem Inhalt) –
 // auch nicht die, die die Betreiberin selbst per FTP abgelegt hat.
@@ -1050,7 +1073,7 @@ $action = is_string($action) ? $action : '';
 
 // Manueller Modus (keine Zugangsdatei): nur Status und das Erzeugen einer
 // Zugangsdatei. Umschalten geht ausschließlich über den Server (ADR 0009).
-$known = ['status', 'hash', 'login', 'logout', 'load', 'backups', 'logo', 'save'];
+$known = ['status', 'hash', 'login', 'logout', 'load', 'backups', 'logos', 'logo', 'save'];
 if (!in_array($action, $known, true)) {
     fail(400, 'Unbekannte Aktion.');
 }
@@ -1077,6 +1100,9 @@ switch ($action) {
         break;
     case 'backups':
         action_backups($config);
+        break;
+    case 'logos':
+        action_logos($config);
         break;
     case 'logo':
         action_logo($config, $request);

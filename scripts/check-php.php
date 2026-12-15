@@ -331,7 +331,7 @@ expect('status: not configured', 200, call(['action' => 'status']), function (ar
 expect('status reports manual mode', 200, call(['action' => 'status']), function (array $b): bool {
     return ($b['mode'] ?? '') === 'manual';
 });
-foreach (['load' => [], 'backups' => [], 'logout' => [], 'save' => ['yaml' => "meta:\noperators:\n", 'base' => ''],
+foreach (['load' => [], 'backups' => [], 'logos' => [], 'logout' => [], 'save' => ['yaml' => "meta:\noperators:\n", 'base' => ''],
     'logo' => ['name' => 'manual.png', 'data' => base64_encode("\x89PNG\r\n\x1a\n")]] as $manualAction => $extra) {
     expect("$manualAction is refused in manual mode", 409, call(['action' => $manualAction] + $extra), function (array $b): bool {
         return ($b['reason'] ?? '') === 'manual';
@@ -419,6 +419,7 @@ $leaks = function () use ($hashInFile): bool {
 expect('wrong password is refused', 401, call(['action' => 'login', 'password' => 'falsch-falsch-falsch']));
 expect('save without login is refused', 401, call($save('')));
 expect('logo without login is refused', 401, call($logo('anon.png', base64_encode("\x89PNG\r\n\x1a\n"))));
+expect('logo list without login is refused', 401, call(['action' => 'logos']));
 // Nullbyte: bcrypt würde am Nullbyte abschneiden, "<Passwort>\0<beliebig>" wäre richtig.
 expect_refused('login with null byte after the password is refused', call(['action' => 'login', 'password' => $password . "\0beliebig"], ['cookie' => false]));
 
@@ -476,6 +477,19 @@ expect('other content under an existing name is refused', 409, call($logo('test-
     return ($b['reason'] ?? '') === 'exists';
 });
 expect('files placed by FTP are never overwritten', 409, call($logo('electra.png', $png), $auth));
+
+// Logo-Liste (ADR 0010): nur gültige Logo-Namen, nur Dateien, keine Links.
+mkdir($app . '/custom_images/ordner.png');
+file_put_contents($app . '/custom_images/x.php.png', 'x');
+file_put_contents($app . '/custom_images/mit leer.png', 'x');
+@symlink($app . '/index.html', $app . '/custom_images/link.svg');
+expect('logo list', 200, call(['action' => 'logos'], $auth), function (array $b): bool {
+    return $b['logos'] === ['electra.png', 'test-logo.png'];
+});
+rmdir($app . '/custom_images/ordner.png');
+@unlink($app . '/custom_images/x.php.png');
+@unlink($app . '/custom_images/mit leer.png');
+@unlink($app . '/custom_images/link.svg');
 
 // Ordner voll: 300 Dateien. Platzhalter direkt anlegen, danach wieder entfernen.
 $fillers = [];
@@ -727,6 +741,7 @@ expect('status after logout', 200, call(['action' => 'status']), function (array
     return $b['authenticated'] === false;
 });
 expect('save after logout is refused', 401, call($save($version), $auth));
+expect('logo list after logout is refused', 401, call(['action' => 'logos'], $auth));
 
 /* ------------------------------------------------- Ohne Anmeldung: nichts preisgeben */
 

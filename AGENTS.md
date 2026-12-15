@@ -113,7 +113,8 @@ python3 -m http.server 8000 --directory app
   `custom_data.yaml`, new files `custom_images/<name>.<png|jpg|jpeg|webp|svg>` with exactly
   one dot (regexes end in `\z`, never `$`), `custom_images/.htaccess` and
   `custom_backups/`; never a path or file type from the client, never over an existing
-  logo. Every request is a `POST` with `Content-Type: application/json` and
+  logo. The only directory listing is `logos` (ADR 0010): login required, names matching
+  `LOGO_NAME` of regular files in `custom_images/` only. Every request is a `POST` with `Content-Type: application/json` and
   `X-Ladegams-Editor: 1`; under HTTPS an `http:` origin is refused; changes need login, the
   session token and HTTPS (only `php -S` is exempt, never 127.0.0.1). The session cookie is
   always `Secure` outside `php -S`, named per installation, and only created by a login.
@@ -133,7 +134,9 @@ python3 -m http.server 8000 --directory app
   Web-managed mode shows no IDs, file names or paths (`plainView()` in `editor.js`,
   `validate(model, { plain: true })`): the editor assigns station IDs itself, repairs
   empty, duplicate or blank-containing ones on load (`repairOperatorIds`) and handles
-  logos only by upload, replace and remove. The YAML structure stays the same.
+  logos only by upload, replace, remove and "Vorhandenes …" (`#logoDialog`: every logo the
+  configuration already uses, in both modes; web-managed also the unused files from the
+  read-only endpoint action `logos`, ADR 0010). The YAML structure stays the same.
 - Preserve the deployed `custom_data.yaml`, `custom_images/`, `custom_editor.php` and
   `custom_backups/` during upgrades – they are the operator's data, not the project's, and
   never in the repository or the release ZIP (`.gitignore`, ADR 0008). The release workflow
@@ -151,7 +154,7 @@ manifest, the structure of `custom_data.example.yaml`, unique operator IDs, the 
 every referenced logo (case-sensitive), the YAML emitter and the SVG rebuild of
 `editor-lib.js`. `php scripts/check-php.php` lints the PHP files and runs
 the editor endpoint on PHP's built-in server, starting like a fresh installation without
-`custom_data.yaml`, through setup, throttling, login, cookie flags, logo uploads, quota and
+`custom_data.yaml`, through setup, throttling, login, cookie flags, logo uploads, the logo list, quota and
 the SVG rebuild, saving, backups, conflict, logout, lockout and a broken access file (about
 20 s, because failed logins are slowed down). The SVG part needs the PHP extension `dom` (Fedora:
 `php-xml`); without it the test says so and checks only the refusal. CI runs

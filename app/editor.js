@@ -222,6 +222,80 @@
     for (const op of model.operators) if (op.logo === from) op.logo = to;
   }
 
+  // Logos zur Auswahl: jeder Pfad einmal, in der Reihenfolge der Konfiguration,
+  // mit den Einträgen, die ihn verwenden. Neue Anhänge zählen mit, sobald ein
+  // Eintrag auf sie verweist (sie werden beim Speichern einmal hochgeladen).
+  // Web-verwaltet kommen die Logos auf dem Server dazu, die kein Eintrag
+  // (mehr) verwendet (Aktion "logos", ADR 0010).
+  function logoChoices() {
+    const byPath = new Map();
+    const keyOf = (path) => path.replace(/^\.\//, "");
+    const add = (path, name) => {
+      if (!path) return;
+      const key = keyOf(path);
+      if (!byPath.has(key)) byPath.set(key, { path, users: [] });
+      const users = byPath.get(key).users;
+      if (name && !users.includes(name)) users.push(name); // CPO und Karte heißen oft gleich
+    };
+    model.operators.forEach((op, i) => add(op.logo, op.name || `Ladestation ${i + 1}`));
+    model.cards.forEach((card) => add(card.logo, cardLabel(card)));
+    if (plainView()) serverLogos.forEach((path) => add(path, ""));
+    return [...byPath.values()].filter((choice) => L.isLocalPath(choice.path));
+  }
+
+  let serverLogos = []; // Pfade der Logos in custom_images/ laut Server
+
+  async function loadServerLogos() {
+    let next = [];
+    if (plainView() && server.authenticated) {
+      try {
+        next = ((await api("logos")).logos || []).map((name) => L.CARD_LOGO_DIR + name);
+      } catch (err) {
+        next = [];
+      }
+    }
+    // Nur neu aufbauen, wenn sich etwas ändert – sonst verlöre ein Feld den Fokus.
+    if (next.join("\n") === serverLogos.join("\n")) return;
+    serverLogos = next;
+    renderCards();
+    renderOperators();
+  }
+
+  let logoTarget = null; // { kind, index } des Eintrags, für den gewählt wird
+  let shownChoices = [];
+
+  function openLogoDialog(kind, index) {
+    const entry = kind === "cards" ? model.cards[index] : model.operators[index];
+    if (!entry) return;
+    logoTarget = { kind, index };
+    shownChoices = logoChoices();
+    const web = plainView();
+    $("logoChoices").innerHTML = shownChoices
+      .map((choice, i) => {
+        const current = choice.path === entry.logo;
+        const missing = logoStatus.get(choice.path) === "missing";
+        return `
+        <button type="button" class="ed-logo-choice" data-action="logo-use" data-choice="${i}"
+                ${current ? "disabled aria-current=\"true\"" : ""}>
+          <img src="${esc(logoSrc(choice.path))}" alt="">
+          <span class="ed-logo-choice-users">${choice.users.length
+            ? esc(choice.users.join(", "))
+            : `<span class="ed-logo-choice-note">nicht verwendet</span>`}</span>
+          ${current ? `<span class="ed-logo-choice-note">aktuelles Logo</span>` : ""}
+          ${missing ? `<span class="ed-logo-choice-note ed-fileinfo--bad">fehlt auf dem Server</span>` : ""}
+          ${web ? "" : `<span class="ed-logo-choice-note">${esc(choice.path)}</span>`}
+        </button>`;
+      })
+      .join("");
+    $("logoDialog").showModal();
+  }
+
+  $("logoDialogClose").addEventListener("click", () => $("logoDialog").close());
+  // Klick neben den Inhalt (auf den Hintergrund) schließt ebenfalls.
+  $("logoDialog").addEventListener("click", (event) => {
+    if (event.target === $("logoDialog")) $("logoDialog").close();
+  });
+
   function markDirty() {
     dirty = true;
   }
@@ -283,6 +357,7 @@
           ? web ? "Logo fehlt auf dem Server – bitte neu hochladen" : "auf dem Server nicht gefunden"
           : "";
     const pickLabel = web ? (value ? "Logo ersetzen …" : "Logo hochladen …") : "Logo-Datei …";
+    const canChoose = logoChoices().some((choice) => choice.path !== value);
 
     // Ein echter Button öffnet die (unsichtbare) Dateiauswahl – so geht es auch
     // mit der Tastatur.
@@ -292,6 +367,10 @@
                accept="${LOGO_EXTENSIONS.join(",")}" data-logo="${kind}" data-index="${index}">
         <button type="button" class="ed-button ed-button--small" data-action="logo-pick"
                 data-kind="${kind}" data-index="${index}">${pickLabel}</button>
+        ${canChoose
+          ? `<button type="button" class="ed-button ed-button--small" data-action="logo-choose"
+                     data-kind="${kind}" data-index="${index}">Vorhandenes …</button>`
+          : ""}
         <span class="ed-fileinfo ${status === "missing" ? "ed-fileinfo--bad" : ""}">${note}</span>
         ${file
           ? `<button type="button" class="ed-button ed-button--small ed-button--ghost"
@@ -861,6 +940,11 @@
       return;
     }
 
+    if (action === "logo-choose") {
+      openLogoDialog(button.getAttribute("data-kind"), index);
+      return;
+    }
+
     if (action.endsWith("-up") || action.endsWith("-down")) {
       const target = action.endsWith("-up") ? index - 1 : index + 1;
       if (target >= 0 && target < listOf.length) {
@@ -923,8 +1007,23 @@
       const kind = button.getAttribute("data-kind");
       const entry = kind === "cards" ? model.cards[index] : model.operators[index];
       if (!entry) return;
-      logoFiles.delete(entry.logo);
+      const path = entry.logo;
       entry.logo = "";
+      // Teilt ein anderer Eintrag den Anhang, bleibt er für diesen erhalten.
+      if (!referencedPaths().has(path)) logoFiles.delete(path);
+    } else if (action === "logo-use") {
+      const choice = shownChoices[Number(button.getAttribute("data-choice"))];
+      const target = logoTarget;
+      $("logoDialog").close();
+      if (!choice || !target) return;
+      const entry = target.kind === "cards" ? model.cards[target.index] : model.operators[target.index];
+      if (!entry) return;
+      entry.logo = choice.path;
+      focus = [
+        `[data-action="logo-choose"][data-kind="${target.kind}"][data-index="${target.index}"]`,
+        `[data-action="logo-pick"][data-kind="${target.kind}"][data-index="${target.index}"]`
+      ];
+      message = "Logo übernommen";
     } else if (action === "logo-clear") {
       // Nur der Verweis fällt weg; die Datei bleibt auf dem Server (der Endpunkt löscht nie).
       const kind = button.getAttribute("data-kind");
@@ -1420,6 +1519,7 @@
     renderSetup();
     updateButtons();
     if (server.authenticated) loadBackups();
+    loadServerLogos();
   }
 
   function expireSession() {
@@ -1513,6 +1613,7 @@
       for (const warning of warnings) parts.push(warning);
       serverMessage(removedParts.size || warnings.size ? "warn" : "ok", parts.join(" "));
       loadBackups();
+      loadServerLogos();
       if (sent.length) checkServedLogo(sent[0]);
     } catch (err) {
       renderAll(); // hochgeladene Logos und umbenannte Pfade anzeigen
@@ -1632,6 +1733,7 @@
     server.token = "";
     serverMessage("", "");
     renderServer();
+    loadServerLogos(); // leert die Liste
   });
 
   $("serverSave").addEventListener("click", () => saveToServer(false));
