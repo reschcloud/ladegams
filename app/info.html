@@ -135,26 +135,27 @@
 
     <!-- Zeile 3: installierte Version und Update-Hinweis -->
     <div class="info-footer-row">
-      <span class="version-text">
-        <span id="updateDot" class="update-dot hidden" aria-hidden="true"></span>
-        LADEGAMS <span id="appVersion">–</span>
-      </span>
+      <span class="version-text">LADEGAMS <span id="appVersion">–</span></span>
     </div>
 
-    <div id="updateHint" class="info-footer-row update-hint hidden">
-      <a id="updateLink"
-         class="text-link"
-         href="#"
-         target="_blank"
-         rel="noopener noreferrer"></a>
-      <span class="update-command">
-        Aktualisieren: <code>app/</code> aus dem Release
-        <span id="updateVersion">–</span> ersetzen
-      </span>
-      <button id="updateDismiss"
-              class="update-dismiss"
-              type="button"
-              aria-label="Hinweis ausblenden"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></button>
+    <!-- Update-Hinweis: kompakt, mit Punkt, Link zum Release und Ausblenden -->
+    <div id="updateHint" class="update-hint hidden">
+      <div class="update-hint-head">
+        <span id="updateDot" class="update-dot hidden" aria-hidden="true"></span>
+        <a id="updateLink"
+           class="update-link"
+           href="#"
+           target="_blank"
+           rel="noopener noreferrer"></a>
+        <button id="updateDismiss"
+                class="update-dismiss"
+                type="button"
+                aria-label="Hinweis ausblenden"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></button>
+      </div>
+      <p class="update-command">
+        Zum Aktualisieren <code>app/</code> durch den Ordner aus Release
+        <span id="updateVersion">–</span> ersetzen.
+      </p>
     </div>
 
     <div class="info-footer-row">

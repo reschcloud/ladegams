@@ -488,63 +488,87 @@ select option{
 }
 
 .version-text{
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   font-size: 14px;
   color: var(--muted);
 }
 
+/* Update-Hinweis als kleines Kästchen: Kopfzeile mit Punkt, Link und Schließen,
+   darunter die Anleitung. Alles in 14px, nichts absolut positioniert. */
+.update-hint{
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: min(380px, 100%);
+  padding: 6px 6px 8px 12px;
+  border-radius: var(--r2);
+  border: 1px solid color-mix(in srgb, var(--text) 25%, transparent);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  font-size: 14px;
+  color: var(--muted);
+  text-align: left;
+}
+
+.update-hint-head{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .update-dot{
-  display: inline-block;
+  flex: 0 0 auto;
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: var(--ok);
 }
 
-.update-hint{
-  flex-direction: column;
-  gap: 2px;
-  text-align: center;
-  position: relative;
+.update-link{
+  flex: 1;
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: none;
 }
 
-.update-hint a{
-  color: var(--text);
-  font-weight: 600;
-}
+.update-link:hover{ text-decoration: underline; }
 
 .update-command{
-  font-size: 12px;
-  color: var(--muted);
-  word-break: break-word;
+  margin: 0;
+  padding-right: 6px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .update-command code{
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  color: inherit;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
 }
 
 .update-dismiss{
-  position: absolute;
-  top: -6px;
-  right: 0;
-  background: none;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
   border: 0;
+  border-radius: 8px;
+  background: none;
   color: var(--muted);
   font-size: 18px;
-  line-height: 1;
-  padding: 2px 6px;
   cursor: pointer;
 }
 
-.update-dismiss .icon{ display: block; }
+.update-dismiss:hover{ background: color-mix(in srgb, var(--text) 10%, transparent); }
 
 .update-toggle{
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--muted);
   cursor: pointer;
 }
