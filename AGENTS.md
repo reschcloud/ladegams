@@ -46,14 +46,17 @@ python3 -m http.server 8000 --directory app
 - `app/info.html`, `app/info.js` – info page from `meta`: title, intro, paragraphs.
 - `app/footer.js` – the footer shared by `info.html` and `editor.html`: privacy/imprint links
   from `meta` (`safeLink`), installed version, update hint and switch; also
-  `fetchConfigText` with the example fallback. The editor's footer sits at the end of the
-  page (`.info-footer--static`) and loads the links itself (`data-load-links="true"`).
+  `fetchConfigText` with the example fallback. On both pages the footer sits at the end of
+  the page; the editor's loads the links itself (`data-load-links="true"`).
 - Icons are Material Design Icons (Apache-2.0, `THIRD_PARTY_NOTICES.md`), embedded as
   inline SVG paths (`<svg class="icon">` in the pages, `ICONS` in `editor.js`), never as
   a font or a remote file. Add a new icon by copying its path from `@mdi/svg` and listing
   it in the notices. The logo in the top bar links to `index.html` (`.brand-home`).
-- `app/style.css` – all styles, custom properties on `:root`, light/dark via
-  `prefers-color-scheme`.
+- `app/style.css` – all styles. App, info page and editor share one set of tokens on
+  `:root` (surfaces `--panel`/`--surface-2`/`--input`, text `--ink`/`--text`/`--muted`,
+  controls `--primary`/`--control-border`/`--focus`, states `--danger`/`--success`/`--warn-*`),
+  each with a light and a dark value via `prefers-color-scheme`; the editor only adds sizes
+  (`--ed-font-*`, `--ed-gutter`). Keyboard focus is one global `:focus-visible` rule.
 - `app/custom_data.example.yaml` and `app/example_images/` – the shipped example. The
   operator's own configuration is `app/custom_data.yaml` with logos in `app/custom_images/`;
   neither is in the repository or the release ZIP. `app.js`, `info.js` and the editor fall
