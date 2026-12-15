@@ -8,4 +8,4 @@
  * gesetzt – nicht von Hand ändern.
  */
 
-const APP_VERSION = "3.2.0";
+const APP_VERSION = "3.3.0";
