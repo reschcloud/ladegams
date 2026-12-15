@@ -111,10 +111,10 @@ Die Felder im Einzelnen stehen als Kommentar in der Datei selbst.
 
 Wer die Datei nicht von Hand schreiben will: auf der Info-Seite unten auf „Konfiguration“
 tippen oder direkt `https://<server>/editor.html` öffnen. Der Editor liest die vorhandene
-`custom_data.yaml` (oder das Beispiel), bietet Formulare für Allgemein, Ladekarten und
-Ladestationen, prüft Pflichtfelder und doppelte IDs und zeigt eine Vorschau der Karten.
-Was der Editor anbietet, hängt von der Betriebsart der Installation ab (oben rechts
-angezeigt):
+`custom_data.yaml` (oder das Beispiel), bietet Formulare für Allgemein, Ladestationen und
+Ladekarten, prüft Pflichtfelder und doppelte IDs und zeigt auf größeren Bildschirmen eine
+Vorschau der Karten. Was der Editor anbietet, hängt von der Betriebsart der Installation
+ab (oben rechts angezeigt; ein Tooltip erklärt sie):
 
 - **Manuell (YAML):** Datei öffnen oder vom Server lesen, bearbeiten, als YAML oder ZIP
   herunterladen und per FTP auf den Server legen. Das ist der Ausgangszustand.
@@ -127,7 +127,7 @@ dann, wenn neben `index.html` eine Zugangsdatei `custom_editor.php` liegt (siehe
 Löschen oder Umbenennen dieser Datei (z. B. in `custom_editor.php.off`) macht sie wieder
 manuell.
 
-![Editor: links Allgemein, Ladekarten und Ladestationen, rechts Prüfung, Speichern, Herunterladen und Vorschau](docs/screenshots/editor.png)
+![Editor: links Allgemein, Ladestationen und Ladekarten, rechts Prüfung, Speichern, Herunterladen und Vorschau](docs/screenshots/editor.png)
 
 - **Aufbau:** Auf breiten Bildschirmen links die Formulare, rechts mitlaufend Prüfung,
   Speichern, Herunterladen und die Vorschau – sie zeigt die gerade geöffnete Ladestation.

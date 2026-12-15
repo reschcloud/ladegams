@@ -35,7 +35,11 @@
       </div>
       <div class="ed-topbar-end">
         <!-- Betriebsart (ADR 0009): Manuell (YAML) oder Web-verwaltet -->
-        <span id="modeBadge" class="ed-mode" aria-live="polite">Manuell (YAML)</span>
+        <span class="ed-mode-wrap" id="modeWrap">
+          <span id="modeBadge" class="ed-mode" tabindex="0" aria-live="polite"
+                aria-describedby="modeTip">Manuell (YAML)</span>
+          <span id="modeTip" class="ed-tip" role="tooltip"></span>
+        </span>
         <a href="index.html" class="info-link" aria-label="Zur App"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z"/></svg></a>
       </div>
     </div>
@@ -57,7 +61,7 @@
         <input type="file" id="fileInput" class="sr-only" tabindex="-1" aria-hidden="true"
                accept=".yaml,.yml,text/yaml,text/plain">
         <button type="button" id="openButton" class="ed-button" data-mode="manual">Datei öffnen …</button>
-        <button type="button" id="exampleButton" class="ed-button">Vom Server laden</button>
+        <button type="button" id="exampleButton" class="ed-button" data-mode="manual">Vom Server laden</button>
         <button type="button" id="newButton" class="ed-button ed-button--ghost" data-mode="manual">Leer beginnen</button>
       </div>
     </section>
@@ -93,15 +97,6 @@
           </div>
         </section>
 
-        <section class="ed-panel" aria-labelledby="hCards">
-          <div class="ed-head">
-            <h2 class="ed-h2" id="hCards">Ladekarten</h2>
-            <button type="button" class="ed-button ed-button--small ed-button--icon" data-action="add-card"
-                    data-icon="plus">Karte</button>
-          </div>
-          <div id="cardsList" class="ed-list"></div>
-        </section>
-
         <section class="ed-panel" aria-labelledby="hOps">
           <div class="ed-head">
             <h2 class="ed-h2" id="hOps">Ladestationen</h2>
@@ -110,6 +105,15 @@
           </div>
           <p class="ed-hint">Reihenfolge wie in der Auswahlliste der App.</p>
           <div id="operatorsList" class="ed-list"></div>
+        </section>
+
+        <section class="ed-panel" aria-labelledby="hCards">
+          <div class="ed-head">
+            <h2 class="ed-h2" id="hCards">Ladekarten</h2>
+            <button type="button" class="ed-button ed-button--small ed-button--icon" data-action="add-card"
+                    data-icon="plus">Karte</button>
+          </div>
+          <div id="cardsList" class="ed-list"></div>
         </section>
       </div>
 
@@ -139,6 +143,9 @@
             <div class="ed-row ed-row--wrap">
               <button type="button" id="serverSave" class="ed-button ed-button--primary">
                 Speichern
+              </button>
+              <button type="button" id="serverReload" class="ed-button">
+                Neu vom Server laden
               </button>
               <span class="ed-dirty hidden" data-dirty>Ungespeicherte Änderungen</span>
             </div>
@@ -177,7 +184,7 @@
           <pre id="yamlOutput" class="ed-yaml hidden" tabindex="0" aria-label="YAML-Quelltext"></pre>
         </section>
 
-        <section class="ed-panel" aria-labelledby="hPreview">
+        <section class="ed-panel ed-panel--preview" aria-labelledby="hPreview">
           <div class="ed-head">
             <h2 class="ed-h2" id="hPreview">Vorschau</h2>
             <select id="previewSelect" class="ed-select" aria-label="Vorschau für Ladestation"></select>

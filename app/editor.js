@@ -1008,8 +1008,11 @@
     }
   }
 
-  $("exampleButton").addEventListener("click", () => {
-    if (confirmDiscard()) loadFromServer();
+  // Manuell in der Datei-Leiste, web-verwaltet in der Karte "Auf dem Server speichern"
+  ["exampleButton", "serverReload"].forEach((id) => {
+    $(id).addEventListener("click", () => {
+      if (confirmDiscard()) loadFromServer();
+    });
   });
 
   $("newButton").addEventListener("click", () => {
@@ -1173,8 +1176,28 @@
     const badge = $("modeBadge");
     badge.textContent = mode === "web" ? "Web-verwaltet" : "Manuell (YAML)";
     badge.classList.toggle("ed-mode--web", mode === "web");
-    $("exampleButton").textContent = mode === "web" ? "Neu vom Server laden" : "Vom Server laden";
+    $("modeTip").textContent = MODE_TIPS[mode];
   }
+
+  const MODE_TIPS = {
+    manual:
+      "Die Konfiguration wird als Datei gepflegt: hier bearbeiten, als ZIP oder YAML " +
+      "herunterladen und per FTP auf den Server hochladen. Speichern direkt auf dem " +
+      "Server ist aus.",
+    web:
+      "Dieser Editor speichert direkt auf dem Server – nach der Anmeldung mit dem " +
+      "Passwort der Installation, mit Sicherungen. Aktiv, weil auf dem Server die " +
+      "Zugangsdatei custom_editor.php liegt; zurück zu „Manuell“ geht nur per FTP."
+  };
+
+  // Tooltip der Betriebsart: Esc blendet ihn aus (WCAG 1.4.13), bis Maus oder
+  // Fokus die Plakette verlassen.
+  $("modeBadge").addEventListener("keydown", (event) => {
+    if (event.key === "Escape") $("modeWrap").classList.add("ed-tip-off");
+  });
+  ["mouseleave", "focusout"].forEach((type) => {
+    $("modeWrap").addEventListener(type, () => $("modeWrap").classList.remove("ed-tip-off"));
+  });
 
   async function api(action, payload) {
     const headers = { "Content-Type": "application/json", "X-Ladegams-Editor": "1" };

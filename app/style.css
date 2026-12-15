@@ -20,6 +20,10 @@
   --warn-text:#8f5c0c;
   --warn-soft:rgba(224,166,60,.16);
 
+  /* Akzent für die Betriebsart "Web-verwaltet" im Editor (türkis) */
+  --web:#1cc8b9;
+  --web-text:#032e2a;
+
   --shadow: 3px 3px 10px rgba(0,0,0,.15);
 
   --r:20px;
@@ -648,6 +652,9 @@ select option{
     --warn-text:#f3c477;
     --warn-soft:rgba(240,180,90,.16);
 
+    --web:#2ad6c6;
+    --web-text:#032e2a;
+
     --shadow: 3px 3px 10px rgba(0,0,0,.45);
   }
 
@@ -741,7 +748,8 @@ html:has(.page-editor){ scroll-padding-top: 104px; scroll-padding-bottom: 24px; 
 
 .ed-hint{
   margin: -8px 0 16px;
-  font-size: var(--f-small);
+  font-size: var(--f-medium);
+  font-weight: 700;
   line-height: 1.5;
   color: var(--muted);
 }
@@ -749,7 +757,8 @@ html:has(.page-editor){ scroll-padding-top: 104px; scroll-padding-bottom: 24px; 
 .ed-hint code{ color: inherit; }
 
 .ed-note{
-  font-size: 13px;
+  font-size: var(--f-medium);
+  font-weight: 700;
   color: var(--muted);
 }
 
@@ -786,23 +795,64 @@ html:has(.page-editor){ scroll-padding-top: 104px; scroll-padding-bottom: 24px; 
   gap: 12px;
 }
 
+.ed-mode-wrap{ position: relative; }
+
 .ed-mode{
+  display: inline-block;
   padding: 4px 12px;
   border-radius: 999px;
   border: 1px solid rgba(110,168,254,.55);
-  font-size: var(--f-small);
+  font-size: var(--f-medium);
   font-weight: 700;
   color: var(--text);
   white-space: nowrap;
+  cursor: help;
 }
 
-.ed-mode--web{ border-color: var(--text); }
+.ed-mode--web{
+  background: var(--web);
+  border-color: var(--web);
+  color: var(--web-text);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--web) 35%, transparent);
+}
+
+/* Erklärung zur Betriebsart: bei Hover, Fokus oder Antippen */
+.ed-tip{
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 50;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 32px));
+  padding: 12px 14px;
+  border-radius: var(--r2);
+  border: 1px solid rgba(110,168,254,.55);
+  background: var(--bg0);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-size: var(--f-medium);
+  font-weight: 700;
+  line-height: 1.45;
+  white-space: normal;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity .15s;
+}
+
+.ed-mode-wrap:hover .ed-tip,
+.ed-mode:focus + .ed-tip{
+  visibility: visible;
+  opacity: 1;
+}
+
+/* Mit Esc ausgeblendet, bis Maus oder Fokus die Plakette verlassen */
+.ed-mode-wrap.ed-tip-off .ed-tip{ visibility: hidden; opacity: 0; }
 
 .ed-switch{ padding: 0; }
 
 .ed-switch > summary{
   padding: 16px 20px;
-  font-size: var(--f-small);
+  font-size: var(--f-medium);
   font-weight: 700;
   color: var(--text);
   cursor: pointer;
@@ -828,7 +878,7 @@ html:has(.page-editor){ scroll-padding-top: 104px; scroll-padding-bottom: 24px; 
   background: rgba(255,255,255,.08);
   color: var(--text);
   font: inherit;
-  font-size: var(--f-small);
+  font-size: var(--f-medium);
   font-weight: 700;
   cursor: pointer;
 }
@@ -873,7 +923,8 @@ html:has(.page-editor){ scroll-padding-top: 104px; scroll-padding-bottom: 24px; 
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: var(--f-small);
+  font-size: var(--f-medium);
+  font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;
@@ -885,7 +936,8 @@ html:has(.page-editor){ scroll-padding-top: 104px; scroll-padding-bottom: 24px; 
 }
 
 .ed-fileinfo{
-  font-size: var(--f-small);
+  font-size: var(--f-medium);
+  font-weight: 700;
   color: var(--muted);
   overflow-wrap: anywhere;
 }
@@ -896,7 +948,7 @@ html:has(.page-editor){ scroll-padding-top: 104px; scroll-padding-bottom: 24px; 
 }
 
 .ed-dirty{
-  font-size: var(--f-small);
+  font-size: var(--f-medium);
   color: var(--warn-text);
   font-weight: 700;
 }
@@ -905,7 +957,7 @@ html:has(.page-editor){ scroll-padding-top: 104px; scroll-padding-bottom: 24px; 
 .ed-panel--issues{ padding: 14px 16px; }
 
 .ed-issue-head{
-  font-size: var(--f-small);
+  font-size: var(--f-medium);
   font-weight: 700;
   margin-bottom: 8px;
   color: var(--text);
@@ -922,7 +974,8 @@ html:has(.page-editor){ scroll-padding-top: 104px; scroll-padding-bottom: 24px; 
 }
 
 .ed-issue{
-  font-size: var(--f-small);
+  font-size: var(--f-medium);
+  font-weight: 700;
   line-height: 1.5;
   padding: 2px 0 2px 12px;
   border-left: 3px solid transparent;
@@ -932,7 +985,7 @@ html:has(.page-editor){ scroll-padding-top: 104px; scroll-padding-bottom: 24px; 
 .ed-issue-kind{
   font-weight: 700;
   text-transform: uppercase;
-  font-size: 11px;
+  font-size: var(--f-medium);
   letter-spacing: .04em;
   margin-right: 4px;
 }
@@ -968,7 +1021,8 @@ html:has(.page-editor){ scroll-padding-top: 104px; scroll-padding-bottom: 24px; 
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: var(--f-small);
+  font-size: var(--f-medium);
+  font-weight: 700;
   color: var(--muted);
   margin-bottom: 0;
 }
@@ -981,7 +1035,8 @@ html:has(.page-editor){ scroll-padding-top: 104px; scroll-padding-bottom: 24px; 
 .ed-select{
   width: 100%;
   font: inherit;
-  font-size: var(--f-small);
+  font-size: var(--f-medium);
+  font-weight: 400;
   color: var(--text);
   background: var(--ed-surface);
   border: 1px solid var(--ed-line);
@@ -1093,7 +1148,8 @@ html:has(.page-editor){ scroll-padding-top: 104px; scroll-padding-bottom: 24px; 
 }
 
 .ed-item-sub{
-  font-size: var(--f-small);
+  font-size: var(--f-medium);
+  font-weight: 700;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -1163,7 +1219,7 @@ html:has(.page-editor){ scroll-padding-top: 104px; scroll-padding-bottom: 24px; 
 
 .ed-slot legend{
   padding: 0 6px;
-  font-size: 12px;
+  font-size: var(--f-medium);
   font-weight: 700;
   letter-spacing: .04em;
   text-transform: uppercase;
@@ -1196,7 +1252,8 @@ html:has(.page-editor){ scroll-padding-top: 104px; scroll-padding-bottom: 24px; 
   padding: 20px;
   border-radius: var(--r2);
   border: 1px dashed var(--ed-line);
-  font-size: var(--f-small);
+  font-size: var(--f-medium);
+  font-weight: 700;
   color: var(--muted);
 }
 
@@ -1297,6 +1354,9 @@ body.ed-dragging::after{
   .ed-swap{ justify-self: center; }
 
   .ed-grid--card{ grid-template-columns: 1fr; }
+
+  /* Mobil keine Vorschau: die App selbst ist dort die Vorschau. */
+  .ed-panel--preview{ display: none; }
 
   /* Schmal: Sortieren und Löschen nur an der geöffneten Station – sonst bleibt
      für den Namen kaum Platz. Per Tastatur: Station öffnen, dann erreichbar. */
