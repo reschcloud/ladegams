@@ -393,58 +393,81 @@
         ? "Das Logo ist kein Bild im Format SVG, PNG, JPG oder WebP – bitte eine andere Datei hochladen."
         : `Logo „${path}“ ist kein Pfad auf .svg, .png, .jpg oder .webp.`;
     const issues = [];
-    const add = (level, where, message) => issues.push({ level, where, message });
+    const add = (level, where, message, path) => {
+      const issue = { level, where, message };
+      if (path) issue.path = path;
+      issues.push(issue);
+    };
+    const named = (base, index, name) => {
+      const label = str(name).trim();
+      return label ? `${base} ${index + 1} „${label}“` : `${base} ${index + 1}`;
+    };
     const meta = model.meta || {};
 
     if (!str(meta.page_title).trim()) {
-      add("warn", "Allgemein", "Ohne Seitentitel zeigt die App „LADEGAMS.app“.");
+      add("warn", "Allgemein", "Ohne Seitentitel zeigt die App „LADEGAMS.app“.", "meta.page_title");
     }
-    for (const url of [meta.datenschutz_url, meta.impressum_url]) {
-      if (str(url).trim() && !/^(https?:\/\/|mailto:)/i.test(str(url).trim())) {
+    for (const [key, label] of [
+      ["datenschutz_url", "Datenschutz-Link"],
+      ["impressum_url", "Impressum-Link"]
+    ]) {
+      const url = str(meta[key]).trim();
+      if (url && !/^(https?:\/\/|mailto:)/i.test(url)) {
         add(
           "warn",
-          "Allgemein",
-          `Link „${url}“ beginnt nicht mit https://, http:// oder mailto: – die App zeigt ihn nicht an.`
+          label,
+          `Link „${url}“ beginnt nicht mit https://, http:// oder mailto: – die App zeigt ihn nicht an.`,
+          `meta.${key}`
         );
       }
     }
 
     const cardKeys = new Set();
     (model.cards || []).forEach((card, index) => {
-      const where = `Ladekarte ${index + 1}`;
-      if (!str(card.name).trim()) add("error", where, "Name fehlt.");
-      if (!str(card.logo).trim()) add("warn", where, "Ohne Logo zeigt die Karte nur den Namen.");
-      else if (!isLocalPath(card.logo)) add("error", where, localLogo);
-      else if (!isImagePath(card.logo)) add("warn", where, notImage(card.logo));
+      const where = named("Ladekarte", index, card.name);
+      const namePath = `cards.${index}.name`;
+      const logoPath = `cards.${index}.logo`;
+      if (!str(card.name).trim()) add("error", where, "Name fehlt.", namePath);
+      if (!str(card.logo).trim()) add("warn", where, "Ohne Logo zeigt die Karte nur den Namen.", logoPath);
+      else if (!isLocalPath(card.logo)) add("error", where, localLogo, logoPath);
+      else if (!isImagePath(card.logo)) add("warn", where, notImage(card.logo), logoPath);
       if (cardKeys.has(card.key)) {
-        add("error", where, plain ? "Die Karte ist doppelt vorhanden." : `Schlüssel „${card.key}“ ist doppelt.`);
+        add(
+          "error",
+          where,
+          plain ? "Die Karte ist doppelt vorhanden." : `Schlüssel „${card.key}“ ist doppelt.`,
+          namePath
+        );
       }
       cardKeys.add(card.key);
     });
 
     const ids = new Set();
     (model.operators || []).forEach((op, index) => {
-      const where = `Ladestation ${index + 1}`;
+      const where = named("Ladestation", index, op.name);
+      const base = `operators.${index}`;
 
-      if (!str(op.name).trim()) add("error", where, "Name fehlt.");
+      if (!str(op.name).trim()) add("error", where, "Name fehlt.", `${base}.name`);
 
       const id = str(op.id).trim();
-      if (!id) add("error", where, "ID fehlt.");
-      else if (/\s/.test(id)) add("warn", where, "ID enthält Leerzeichen – besser ohne.");
-      else if (ids.has(id)) add("error", where, `ID „${id}“ ist doppelt.`);
+      if (!id) add("error", where, "ID fehlt.", `${base}.id`);
+      else if (/\s/.test(id)) add("warn", where, "ID enthält Leerzeichen – besser ohne.", `${base}.id`);
+      else if (ids.has(id)) add("error", where, `ID „${id}“ ist doppelt.`, `${base}.id`);
       ids.add(id);
 
-      if (str(op.logo).trim() && !isLocalPath(op.logo)) add("error", where, localLogo);
-      else if (str(op.logo).trim() && !isImagePath(op.logo)) add("warn", where, notImage(op.logo));
+      if (str(op.logo).trim() && !isLocalPath(op.logo)) add("error", where, localLogo, `${base}.logo`);
+      else if (str(op.logo).trim() && !isImagePath(op.logo)) {
+        add("warn", where, notImage(op.logo), `${base}.logo`);
+      }
 
-      for (const [slot, label] of [
-        [op.preferred, "Empfohlene Karte"],
-        [op.fallback, "Alternative"]
+      for (const [slot, label, field] of [
+        [op.preferred, "Empfohlene Karte", "preferred.card"],
+        [op.fallback, "Alternative", "fallback.card"]
       ]) {
         if (!slot.card) {
-          add("warn", where, `${label} ist nicht gesetzt.`);
+          add("warn", where, `${label} ist nicht gesetzt.`, `${base}.${field}`);
         } else if (!(model.cards || []).some((card) => card.key === slot.card)) {
-          add("error", where, `${label} verweist auf eine unbekannte Karte.`);
+          add("error", where, `${label} verweist auf eine unbekannte Karte.`, `${base}.${field}`);
         }
       }
     });

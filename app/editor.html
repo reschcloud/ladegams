@@ -23,7 +23,7 @@
   <script src="editor-lib.js"></script>
 </head>
 
-<body class="page-editor">
+<body class="page-editor ed-loading">
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
@@ -34,13 +34,16 @@
         </div>
       </div>
       <div class="ed-topbar-end">
+        <span id="docState" class="ed-doc-state hidden" data-dirty role="status">Ungespeichert</span>
         <!-- Betriebsart (ADR 0009): Manuell (YAML) oder Web-verwaltet -->
         <span class="ed-mode-wrap" id="modeWrap">
-          <span id="modeBadge" class="ed-mode" tabindex="0" aria-live="polite"
-                aria-describedby="modeTip">Manuell (YAML)</span>
+          <button type="button" id="modeBadge" class="ed-mode" aria-expanded="false"
+                  aria-controls="modeTip" aria-describedby="modeTip">Manuell (YAML)</button>
           <span id="modeTip" class="ed-tip" role="tooltip"></span>
         </span>
-        <a href="index.html" class="info-link" aria-label="Zur App"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z"/></svg></a>
+        <a href="index.html" class="info-link" aria-label="Zur App">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z"/></svg>
+        </a>
       </div>
     </div>
   </header>
@@ -50,8 +53,14 @@
   <p id="liveStatus" class="sr-only" role="status" aria-live="polite"></p>
 
   <main class="app app--editor">
-    <!-- Reihenfolge im DOM = Lese- und Tab-Reihenfolge: Datei, Bearbeiten, dann
-         rechte Spalte mit Prüfung, Speichern, Herunterladen und Vorschau. -->
+    <div id="loadingState" class="ed-panel ed-loading" role="status" aria-live="polite">
+      Konfiguration wird geladen …
+    </div>
+
+    <p id="modeSummary" class="ed-mode-summary"></p>
+
+    <!-- Reihenfolge im DOM = Lese- und Tab-Reihenfolge: Datei, Prüfung, Bearbeiten,
+         dann die rechte Spalte mit Speichern, Herunterladen, Umstellung und Vorschau. -->
     <section class="ed-panel ed-filebar" data-mode="manual" aria-labelledby="hFile">
       <div class="ed-filebar-status">
         <h2 class="ed-h2" id="hFile">Datei</h2>
@@ -64,6 +73,19 @@
         <button type="button" id="exampleButton" class="ed-button" data-mode="manual">Vom Server laden</button>
         <button type="button" id="newButton" class="ed-button ed-button--ghost" data-mode="manual">Leer beginnen</button>
       </div>
+      <p id="manualMessage" class="ed-issue ed-msg ed-msg--wide" role="status"></p>
+    </section>
+
+    <section class="ed-panel ed-panel--issues" aria-labelledby="hIssues">
+      <div class="ed-head ed-head--issues">
+        <h2 class="ed-h2" id="hIssues">Prüfung</h2>
+        <div class="ed-head-tools">
+          <span id="issueSummary" class="ed-status-pill">Wird geprüft …</span>
+          <button type="button" id="logoCheckButton" class="ed-button ed-button--ghost ed-button--small"
+                  data-mode="manual">Logos prüfen</button>
+        </div>
+      </div>
+      <div id="issues" class="ed-issues"></div>
     </section>
 
     <div class="ed-layout">
@@ -88,11 +110,13 @@
           <div class="ed-grid">
             <label class="ed-field">
               <span>Datenschutz-Link</span>
-              <input type="url" placeholder="optional, https://…" data-bind="meta.datenschutz_url" />
+              <input type="url" data-bind="meta.datenschutz_url" aria-describedby="privacyNote">
+              <small class="ed-note" id="privacyNote">Optional; zulässig sind https://, http:// oder mailto:.</small>
             </label>
             <label class="ed-field">
               <span>Impressum-Link</span>
-              <input type="url" placeholder="optional, https://…" data-bind="meta.impressum_url" />
+              <input type="url" data-bind="meta.impressum_url" aria-describedby="imprintNote">
+              <small class="ed-note" id="imprintNote">Optional; zulässig sind https://, http:// oder mailto:.</small>
             </label>
           </div>
         </section>
@@ -101,7 +125,7 @@
           <div class="ed-head">
             <h2 class="ed-h2" id="hOps">Ladestationen</h2>
             <button type="button" class="ed-button ed-button--small ed-button--icon" data-action="add-operator"
-                    data-icon="plus">Ladestation</button>
+                    data-icon="plus">Ladestation hinzufügen</button>
           </div>
           <p class="ed-hint">Reihenfolge wie in der Auswahlliste der App.</p>
           <div id="operatorsList" class="ed-list"></div>
@@ -111,18 +135,13 @@
           <div class="ed-head">
             <h2 class="ed-h2" id="hCards">Ladekarten</h2>
             <button type="button" class="ed-button ed-button--small ed-button--icon" data-action="add-card"
-                    data-icon="plus">Karte</button>
+                    data-icon="plus">Karte hinzufügen</button>
           </div>
           <div id="cardsList" class="ed-list"></div>
         </section>
       </div>
 
       <div class="ed-rail">
-        <section class="ed-panel ed-panel--issues" aria-labelledby="hIssues">
-          <h2 class="ed-h2 sr-only" id="hIssues">Prüfung</h2>
-          <div id="issues" class="ed-issues"></div>
-        </section>
-
         <section class="ed-panel hidden" id="serverPanel" data-mode="web" aria-labelledby="hServer">
           <h2 class="ed-h2 ed-head" id="hServer">Auf dem Server speichern</h2>
           <p class="ed-hint" id="serverHint"></p>
@@ -135,32 +154,55 @@
                 <span>Passwort</span>
                 <input type="password" id="loginPassword" autocomplete="current-password" required>
               </label>
-              <button type="submit" class="ed-button ed-button--primary">Anmelden</button>
+              <button type="submit" id="loginSubmit" class="ed-button ed-button--primary">Anmelden</button>
             </div>
           </form>
 
           <div id="serverActions" class="hidden">
-            <div class="ed-row ed-row--wrap">
-              <button type="button" id="serverSave" class="ed-button ed-button--primary">
-                Speichern
-              </button>
-              <button type="button" id="serverReload" class="ed-button">
-                Neu vom Server laden
-              </button>
-              <span class="ed-dirty hidden" data-dirty>Ungespeicherte Änderungen</span>
-            </div>
-            <div class="ed-row ed-row--wrap ed-backups">
-              <select id="backupSelect" class="ed-select" aria-label="Sicherung"></select>
-              <button type="button" id="backupLoad" class="ed-button ed-button--small">
-                Sicherung laden
-              </button>
-            </div>
-            <button type="button" id="exportYaml" class="ed-textbutton">Als YAML exportieren (Sicherungskopie)</button>
-            <div class="ed-row ed-row--wrap ed-backups">
-              <button type="button" id="logoutButton" class="ed-button ed-button--ghost ed-button--small">
-                Abmelden
-              </button>
-            </div>
+            <section class="ed-server-group" aria-labelledby="hSaveGroup">
+              <h3 class="ed-h3" id="hSaveGroup">Speichern</h3>
+              <div class="ed-row ed-row--wrap">
+                <button type="button" id="serverSave" class="ed-button ed-button--primary">
+                  Speichern
+                </button>
+                <button type="button" id="serverReload" class="ed-button">
+                  Neu vom Server laden
+                </button>
+                <span class="ed-dirty hidden" data-dirty>Ungespeicherte Änderungen</span>
+              </div>
+              <p id="saveReason" class="ed-note ed-reason hidden"></p>
+            </section>
+
+            <section class="ed-server-group" aria-labelledby="hBackupGroup">
+              <h3 class="ed-h3" id="hBackupGroup">Sicherungen</h3>
+              <label class="ed-field ed-field--backup">
+                <span>Sicherung</span>
+                <select id="backupSelect" class="ed-select"></select>
+              </label>
+              <div class="ed-row ed-row--wrap">
+                <button type="button" id="backupLoad" class="ed-button ed-button--small">
+                  In Editor laden …
+                </button>
+                <button type="button" id="backupRetry" class="ed-textbutton hidden">Erneut laden</button>
+              </div>
+              <p id="backupMessage" class="ed-note ed-reason hidden"></p>
+              <p class="ed-note">Die Sicherung wird in den Editor geladen und noch nicht gespeichert.</p>
+            </section>
+
+            <section class="ed-server-group" aria-labelledby="hExportGroup">
+              <h3 class="ed-h3" id="hExportGroup">Sicherungskopie</h3>
+              <button type="button" id="exportYaml" class="ed-textbutton">Als YAML exportieren (Sicherungskopie)</button>
+            </section>
+
+            <section class="ed-server-group ed-server-group--session" aria-labelledby="hSessionGroup">
+              <h3 class="ed-h3" id="hSessionGroup">Sitzung</h3>
+              <div class="ed-row ed-row--wrap">
+                <span class="ed-session-status">Angemeldet</span>
+                <button type="button" id="logoutButton" class="ed-button ed-button--ghost ed-button--small">
+                  Abmelden
+                </button>
+              </div>
+            </section>
           </div>
 
           <div id="serverMessage" class="ed-issue ed-msg" role="status"></div>
@@ -169,27 +211,17 @@
         <section class="ed-panel" data-mode="manual" aria-labelledby="hDownload">
           <div class="ed-head">
             <h2 class="ed-h2" id="hDownload">Herunterladen</h2>
-            <button type="button" id="logoCheckButton" class="ed-button ed-button--ghost ed-button--small">
-              Logos prüfen
-            </button>
           </div>
           <p class="ed-hint" id="saveHint"></p>
           <div class="ed-row ed-row--wrap">
-            <button type="button" id="downloadZip" class="ed-button ed-button--primary">ZIP</button>
-            <button type="button" id="downloadYaml" class="ed-button">YAML</button>
+            <button type="button" id="downloadZip" class="ed-button ed-button--primary">ZIP mit Logos</button>
+            <button type="button" id="downloadYaml" class="ed-button">Nur YAML</button>
             <span class="ed-dirty hidden" data-dirty>Ungespeicherte Änderungen</span>
           </div>
+          <p id="downloadReason" class="ed-note ed-reason hidden"></p>
           <button type="button" id="toggleYaml" class="ed-textbutton" aria-expanded="false"
                   aria-controls="yamlOutput">YAML anzeigen</button>
           <pre id="yamlOutput" class="ed-yaml hidden" tabindex="0" aria-label="YAML-Quelltext"></pre>
-        </section>
-
-        <section class="ed-panel ed-panel--preview" aria-labelledby="hPreview">
-          <div class="ed-head">
-            <h2 class="ed-h2" id="hPreview">Vorschau</h2>
-            <select id="previewSelect" class="ed-select" aria-label="Vorschau für Ladestation"></select>
-          </div>
-          <div id="previewBox" class="ed-preview"></div>
         </section>
 
         <!-- Nur im manuellen Modus: der Weg zur Web-Verwaltung. Aktiv wird sie erst,
@@ -201,34 +233,79 @@
             <!-- method="post": Fällt das Skript aus, landet das Passwort nie in der Adresszeile. -->
             <form id="setupForm" class="hidden" autocomplete="off" method="post">
               <label class="ed-field">
-                  <span>Neues Passwort (mindestens 16 Zeichen)</span>
-                  <input type="password" id="setupPassword" autocomplete="new-password" required>
-                </label>
-                <label class="ed-field">
-                  <span>Passwort wiederholen</span>
-                  <input type="password" id="setupRepeat" autocomplete="new-password" required>
-                </label>
-                <div class="ed-row ed-row--wrap">
-                  <button type="submit" class="ed-button">Zugangsdatei erzeugen</button>
-                </div>
+                <span>Neues Passwort (mindestens 16 Zeichen)</span>
+                <input type="password" id="setupPassword" autocomplete="new-password"
+                       aria-describedby="setupRules" required>
+              </label>
+              <label class="ed-field">
+                <span>Passwort wiederholen</span>
+                <input type="password" id="setupRepeat" autocomplete="new-password"
+                       aria-describedby="setupRules" required>
+              </label>
+              <p id="setupRules" class="ed-note" aria-live="polite">
+                Mindestens 16 Zeichen, höchstens 72 Byte; beide Eingaben müssen übereinstimmen.
+              </p>
+              <div class="ed-row ed-row--wrap">
+                <button type="button" id="setupShow" class="ed-textbutton">Passwörter anzeigen</button>
+                <button type="submit" id="setupSubmit" class="ed-button" disabled>
+                  Zugangsdatei erzeugen
+                </button>
+              </div>
             </form>
 
             <div id="setupMessage" class="ed-issue ed-msg" role="status"></div>
           </div>
         </details>
+
+        <section class="ed-panel ed-panel--preview" aria-labelledby="hPreview">
+          <div class="ed-head">
+            <h2 class="ed-h2" id="hPreview">Vorschau</h2>
+            <select id="previewSelect" class="ed-select" aria-label="Vorschau für Ladestation"></select>
+          </div>
+          <p class="ed-note ed-preview-note">Schmale App-Ansicht – so sehen die Karten auf Smartphones aus.</p>
+          <div id="previewBox" class="ed-preview"></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- Fixe Aktionsleiste auf Tablet/Smartphone: hält Prüfung und die eine primäre
+         Aktion des Modus erreichbar. Am Desktop übernimmt die rechte Spalte. -->
+    <div id="actionBar" class="ed-action-bar">
+      <div class="ed-action-bar-inner">
+        <button type="button" id="actionIssues" class="ed-button ed-button--small ed-button--ghost">
+          Prüfung
+        </button>
+        <div class="ed-action-main">
+          <span id="actionReason" class="ed-note ed-reason hidden"></span>
+          <button type="button" id="actionPrimary" class="ed-button ed-button--primary">Herunterladen</button>
+        </div>
       </div>
     </div>
 
     <!-- Vorhandenes Logo wählen: alle Logos, die die Konfiguration schon verwendet,
          dazu neue, noch nicht gespeicherte. Esc oder "Abbrechen" schließt. -->
     <dialog id="logoDialog" class="ed-dialog" aria-labelledby="logoDialogTitle">
-      <div class="ed-head">
+      <div class="ed-dialog-head">
         <h2 class="ed-h2" id="logoDialogTitle">Vorhandenes Logo wählen</h2>
         <button type="button" class="ed-button ed-button--ghost ed-button--small" id="logoDialogClose">
           Abbrechen
         </button>
       </div>
+      <div class="ed-logo-controls">
+        <label class="ed-field ed-field--search">
+          <span>Logo suchen</span>
+          <input type="search" id="logoSearch" placeholder="Name des Eintrags oder der Datei" autocomplete="off">
+        </label>
+        <div class="ed-logo-filters" role="group" aria-label="Logos filtern">
+          <button type="button" class="ed-filter" data-logo-filter="all" aria-pressed="true">Alle</button>
+          <button type="button" class="ed-filter" data-logo-filter="used" aria-pressed="false">Verwendet</button>
+          <button type="button" class="ed-filter" data-logo-filter="unused" aria-pressed="false">Nicht verwendet</button>
+        </div>
+      </div>
+      <p id="logoChoicesMessage" class="ed-note ed-reason" role="status"></p>
+      <button type="button" id="logoRetry" class="ed-textbutton hidden">Logos erneut laden</button>
       <div id="logoChoices" class="ed-logo-choices"></div>
+      <p id="logoEmpty" class="ed-empty hidden">Keine passenden Logos gefunden.</p>
     </dialog>
   </main>
 
@@ -242,7 +319,7 @@
          class="text-link hidden"
          href="#"
          rel="noopener noreferrer"
-         target="_blank">Datenschutz</a>
+         target="_blank">Datenschutz<span class="sr-only"> (öffnet in neuem Tab)</span></a>
 
       <span id="linksSep1" class="info-sep hidden">•</span>
 
@@ -250,7 +327,7 @@
          class="text-link hidden"
          href="#"
          rel="noopener noreferrer"
-         target="_blank">Impressum</a>
+         target="_blank">Impressum<span class="sr-only"> (öffnet in neuem Tab)</span></a>
     </div>
 
     <!-- Zeile 2: fixer Link -->
@@ -259,7 +336,7 @@
          href="https://ladegams.app"
          target="_blank"
          rel="noopener noreferrer">
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.59,13.41C11,13.8 11,14.44 10.59,14.83C10.2,15.22 9.56,15.22 9.17,14.83C7.22,12.88 7.22,9.71 9.17,7.76V7.76L12.71,4.22C14.66,2.27 17.83,2.27 19.78,4.22C21.73,6.17 21.73,9.34 19.78,11.29L18.29,12.78C18.3,11.96 18.17,11.14 17.89,10.36L18.36,9.88C19.54,8.71 19.54,6.81 18.36,5.64C17.19,4.46 15.29,4.46 14.12,5.64L10.59,9.17C9.41,10.34 9.41,12.24 10.59,13.41M13.41,9.17C13.8,8.78 14.44,8.78 14.83,9.17C16.78,11.12 16.78,14.29 14.83,16.24V16.24L11.29,19.78C9.34,21.73 6.17,21.73 4.22,19.78C2.27,17.83 2.27,14.66 4.22,12.71L5.71,11.22C5.7,12.04 5.83,12.86 6.11,13.65L5.64,14.12C4.46,15.29 4.46,17.19 5.64,18.36C6.81,19.54 8.71,19.54 9.88,18.36L13.41,14.83C14.59,13.66 14.59,11.76 13.41,10.59C13,10.2 13,9.56 13.41,9.17Z"/></svg> LADEGAMS.app
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.59,13.41C11,13.8 11,14.44 10.59,14.83C10.2,15.22 9.56,15.22 9.17,14.83C7.22,12.88 7.22,9.71 9.17,7.76V7.76L12.71,4.22C14.66,2.27 17.83,2.27 19.78,4.22C21.73,6.17 21.73,9.34 19.78,11.29L18.29,12.78C18.3,11.96 18.17,11.14 17.89,10.36L18.36,9.88C19.54,8.71 19.54,6.81 18.36,5.64C17.19,4.46 15.29,4.46 14.12,5.64L10.59,9.17C9.41,10.34 9.41,12.24 10.59,13.41M13.41,9.17C13.8,8.78 14.44,8.78 14.83,9.17C16.78,11.12 16.78,14.29 14.83,16.24V16.24L11.29,19.78C9.34,21.73 6.17,21.73 4.22,19.78C2.27,17.83 2.27,14.66 4.22,12.71L5.71,11.22C5.7,12.04 5.83,12.86 6.11,13.65L5.64,14.12C4.46,15.29 4.46,17.19 5.64,18.36C6.81,19.54 8.71,19.54 9.88,18.36L13.41,14.83C14.59,13.66 14.59,11.76 13.41,10.59C13,10.2 13,9.56 13.41,9.17Z"/></svg> LADEGAMS.app<span class="sr-only"> (öffnet in neuem Tab)</span>
       </a>
     </div>
 

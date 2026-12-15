@@ -26,7 +26,12 @@
   let model = L.emptyModel();
   let logoFiles = new Map(); // Zielpfad → { name, bytes }
   let logoStatus = new Map(); // Zielpfad → "ok" | "missing"
+  let logoErrors = new Map(); // "kind:index" → Meldung am Logo-Eintrag
   let loadError = "";
+  let initialLoading = document.body.classList.contains("ed-loading");
+  let serverMessageKind = "";
+  let manualMessageKind = "";
+  let serverSaveNotice = false;
   let previewUrls = [];
   let previewIndex = 0;
   let dirty = false; // ungespeicherte Änderungen
@@ -91,6 +96,21 @@
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  function setBusy(button, busy, label) {
+    if (!button) return;
+    if (busy) {
+      if (!button.dataset.idleLabel) button.dataset.idleLabel = button.textContent.trim();
+      button.disabled = true;
+      button.textContent = label || "Lädt …";
+      button.setAttribute("aria-busy", "true");
+    } else {
+      if (button.dataset.idleLabel) button.textContent = button.dataset.idleLabel;
+      delete button.dataset.idleLabel;
+      button.disabled = false;
+      button.setAttribute("aria-busy", "false");
+    }
   }
 
   function releasePreviewUrls() {
@@ -244,70 +264,154 @@
   }
 
   let serverLogos = []; // Pfade der Logos in custom_images/ laut Server
+  let serverLogosError = "";
+  let logoTarget = null; // { kind, index } des Eintrags, für den gewählt wird
+  let shownChoices = [];
+  let logoDialogFilter = "all";
 
   async function loadServerLogos() {
     let next = [];
+    let error = "";
     if (plainView() && server.authenticated) {
       try {
         next = ((await api("logos")).logos || []).map((name) => L.CARD_LOGO_DIR + name);
       } catch (err) {
         next = [];
+        error = "Vorhandene Logos konnten nicht vom Server geladen werden.";
       }
     }
-    // Nur neu aufbauen, wenn sich etwas ändert – sonst verlöre ein Feld den Fokus.
-    if (next.join("\n") === serverLogos.join("\n")) return;
+    const changed = next.join("\n") !== serverLogos.join("\n");
     serverLogos = next;
-    renderCards();
-    renderOperators();
+    serverLogosError = error;
+    // Nur neu aufbauen, wenn sich etwas ändert – sonst verlöre ein Feld den Fokus.
+    if (changed) {
+      captureAndRender(() => {
+        renderCards();
+        renderOperators();
+      });
+    }
+    if ($("logoDialog").open) {
+      if (changed) shownChoices = logoChoices();
+      renderLogoChoices();
+    }
   }
 
-  let logoTarget = null; // { kind, index } des Eintrags, für den gewählt wird
-  let shownChoices = [];
+  function renderLogoChoices() {
+    if (!logoTarget) return;
+    const entry =
+      logoTarget.kind === "cards" ? model.cards[logoTarget.index] : model.operators[logoTarget.index];
+    if (!entry) return;
+
+    const web = plainView();
+    const query = $("logoSearch").value.trim().toLowerCase();
+    const unusedNumbers = new Map();
+    let unusedCount = 0;
+    for (const choice of shownChoices) {
+      if (!choice.users.length) unusedNumbers.set(choice.path, ++unusedCount);
+    }
+
+    const matches = shownChoices.filter((choice) => {
+      if (logoDialogFilter === "used" && !choice.users.length) return false;
+      if (logoDialogFilter === "unused" && choice.users.length) return false;
+      if (!query) return true;
+      const unusedLabel = `nicht verwendetes logo ${unusedNumbers.get(choice.path)}`;
+      const haystack = [...choice.users, web ? "" : choice.path, unusedLabel].join(" ").toLowerCase();
+      return haystack.includes(query);
+    });
+
+    $("logoChoices").innerHTML = matches
+      .map((choice) => {
+        const i = shownChoices.indexOf(choice);
+        const current = choice.path === entry.logo;
+        const missing = logoStatus.get(choice.path) === "missing";
+        const unused = !choice.users.length;
+        return `
+        <button type="button" class="ed-logo-choice${current ? " ed-logo-choice--current" : ""}"
+                data-action="logo-use" data-choice="${i}" aria-pressed="${current ? "true" : "false"}">
+          <img src="${esc(logoSrc(choice.path))}" alt="">
+          <span class="ed-logo-choice-users">${unused
+            ? `<span class="ed-logo-choice-note">Nicht verwendetes Logo ${unusedNumbers.get(choice.path)}</span>`
+            : esc(choice.users.join(", "))}</span>
+          ${current ? `<span class="ed-logo-choice-badge">Aktuell</span>` : ""}
+          ${missing ? `<span class="ed-logo-choice-note ed-fileinfo--bad">Fehlt auf dem Server</span>` : ""}
+          ${web ? "" : `<span class="ed-logo-choice-note">${esc(choice.path)}</span>`}
+        </button>`;
+      })
+      .join("");
+
+    const empty = $("logoEmpty");
+    empty.textContent = shownChoices.length ? "Keine passenden Logos gefunden." : "Keine Logos vorhanden.";
+    empty.classList.toggle("hidden", matches.length > 0);
+
+    const message = $("logoChoicesMessage");
+    const retry = $("logoRetry");
+    message.textContent = serverLogosError || "";
+    message.classList.toggle("hidden", !serverLogosError);
+    retry.classList.toggle("hidden", !serverLogosError);
+
+    document.querySelectorAll("[data-logo-filter]").forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.getAttribute("data-logo-filter") === logoDialogFilter));
+    });
+  }
 
   function openLogoDialog(kind, index) {
     const entry = kind === "cards" ? model.cards[index] : model.operators[index];
     if (!entry) return;
     logoTarget = { kind, index };
     shownChoices = logoChoices();
-    const web = plainView();
-    $("logoChoices").innerHTML = shownChoices
-      .map((choice, i) => {
-        const current = choice.path === entry.logo;
-        const missing = logoStatus.get(choice.path) === "missing";
-        return `
-        <button type="button" class="ed-logo-choice" data-action="logo-use" data-choice="${i}"
-                ${current ? "disabled aria-current=\"true\"" : ""}>
-          <img src="${esc(logoSrc(choice.path))}" alt="">
-          <span class="ed-logo-choice-users">${choice.users.length
-            ? esc(choice.users.join(", "))
-            : `<span class="ed-logo-choice-note">nicht verwendet</span>`}</span>
-          ${current ? `<span class="ed-logo-choice-note">aktuelles Logo</span>` : ""}
-          ${missing ? `<span class="ed-logo-choice-note ed-fileinfo--bad">fehlt auf dem Server</span>` : ""}
-          ${web ? "" : `<span class="ed-logo-choice-note">${esc(choice.path)}</span>`}
-        </button>`;
-      })
-      .join("");
+    logoDialogFilter = "all";
+    $("logoSearch").value = "";
+    renderLogoChoices();
     $("logoDialog").showModal();
+    $("logoSearch").focus();
   }
 
   $("logoDialogClose").addEventListener("click", () => $("logoDialog").close());
-  // Klick neben den Inhalt (auf den Hintergrund) schließt ebenfalls.
+  // Esc schließt immer – auch wenn der Fokus im Suchfeld steht und der Browser
+  // dort normalerweise zuerst nur die Suche leert.
+  $("logoDialog").addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    $("logoDialog").close();
+  });
+  // Klick auf den echten Backdrop schließt; Klicks auf Innenabstand nicht.
   $("logoDialog").addEventListener("click", (event) => {
-    if (event.target === $("logoDialog")) $("logoDialog").close();
+    if (event.target !== $("logoDialog")) return;
+    const rect = $("logoDialog").getBoundingClientRect();
+    const outside =
+      event.clientX < rect.left || event.clientX > rect.right ||
+      event.clientY < rect.top || event.clientY > rect.bottom;
+    if (outside) $("logoDialog").close();
+  });
+  $("logoSearch").addEventListener("input", renderLogoChoices);
+  document.querySelectorAll("[data-logo-filter]").forEach((button) => {
+    button.addEventListener("click", () => {
+      logoDialogFilter = button.getAttribute("data-logo-filter");
+      renderLogoChoices();
+    });
+  });
+  $("logoRetry").addEventListener("click", () => {
+    $("logoRetry").disabled = true;
+    loadServerLogos().finally(() => {
+      $("logoRetry").disabled = false;
+    });
   });
 
   function markDirty() {
     dirty = true;
+    if (serverSaveNotice) serverMessage("", "");
+    if (manualMessageKind === "ok" || manualMessageKind === "info") manualMessage("", "");
+    showDirty();
   }
 
   function confirmDiscard() {
-    return (
-      !dirty ||
-      window.confirm(
-        "Es gibt ungespeicherte Änderungen. Verwerfen? (Abbrechen: zuerst speichern oder " +
-          "„Nur YAML herunterladen“.)"
-      )
-    );
+    if (!dirty) return true;
+    const action =
+      mode === "web"
+        ? "zuerst „Speichern“ oder „Als YAML exportieren (Sicherungskopie)“"
+        : "zuerst „ZIP mit Logos …“ oder „Nur YAML“ herunterladen";
+    return window.confirm(`Es gibt ungespeicherte Änderungen. Verwerfen? (Abbrechen: ${action}.)`);
   }
 
   window.addEventListener("beforeunload", (event) => {
@@ -343,46 +447,55 @@
     });
   }
 
+  function entryDisplayName(kind, index) {
+    const entry = kind === "cards" ? model.cards[index] : model.operators[index];
+    if (!entry) return "";
+    return entry.name || (kind === "cards" ? `Karte ${index + 1}` : `Ladestation ${index + 1}`);
+  }
+
   function logoRow(kind, index, value) {
     const file = logoFiles.get(value);
     const status = logoStatus.get(value);
     const web = plainView();
+    const entryName = entryDisplayName(kind, index);
     const note = file
       ? web
-        ? `neu: ${esc(file.name)} – wird beim Speichern hochgeladen`
-        : `angehängt: ${esc(file.name)}`
+        ? `Neu: ${esc(file.name)} – wird beim Speichern hochgeladen`
+        : `Angehängt: ${esc(file.name)}`
       : status === "ok"
-        ? web ? "" : "auf dem Server vorhanden"
+        ? web ? "" : "Auf dem Server vorhanden"
         : status === "missing"
-          ? web ? "Logo fehlt auf dem Server – bitte neu hochladen" : "auf dem Server nicht gefunden"
+          ? web ? "Logo fehlt auf dem Server – bitte neu hochladen" : "Auf dem Server nicht gefunden"
           : "";
-    const pickLabel = web ? (value ? "Logo ersetzen …" : "Logo hochladen …") : "Logo-Datei …";
+    const pickLabel = value ? "Logo ersetzen …" : "Logo hochladen …";
     const canChoose = logoChoices().some((choice) => choice.path !== value);
+    const error = logoErrors.get(`${kind}:${index}`);
 
     // Ein echter Button öffnet die (unsichtbare) Dateiauswahl – so geht es auch
     // mit der Tastatur.
     return `
-      <div class="ed-row ed-row--wrap ed-logo">
-        <input type="file" class="sr-only" tabindex="-1" aria-hidden="true"
-               accept="${LOGO_EXTENSIONS.join(",")}" data-logo="${kind}" data-index="${index}">
-        <button type="button" class="ed-button ed-button--small" data-action="logo-pick"
-                data-kind="${kind}" data-index="${index}">${pickLabel}</button>
-        ${canChoose
-          ? `<button type="button" class="ed-button ed-button--small" data-action="logo-choose"
-                     data-kind="${kind}" data-index="${index}">Vorhandenes …</button>`
-          : ""}
-        <span class="ed-fileinfo ${status === "missing" ? "ed-fileinfo--bad" : ""}">${note}</span>
-        ${file
-          ? `<button type="button" class="ed-button ed-button--small ed-button--ghost"
-                     data-action="logo-detach" data-kind="${kind}" data-index="${index}">
-               Anhang entfernen
-             </button>`
-          : web && value
+      <div class="ed-logo-block">
+        <div class="ed-row ed-row--wrap ed-logo">
+          <input type="file" class="sr-only" tabindex="-1" aria-hidden="true"
+                 accept="${LOGO_EXTENSIONS.join(",")}" data-logo="${kind}" data-index="${index}">
+          <button type="button" class="ed-button ed-button--small" data-action="logo-pick"
+                  data-kind="${kind}" data-index="${index}"
+                  aria-label="${pickLabel} für „${esc(entryName)}“">${pickLabel}</button>
+          ${canChoose
+            ? `<button type="button" class="ed-button ed-button--small" data-action="logo-choose"
+                       data-kind="${kind}" data-index="${index}"
+                       aria-label="Vorhandenes Logo für „${esc(entryName)}“ wählen">Vorhandenes …</button>`
+            : ""}
+          <span class="ed-fileinfo ${status === "missing" ? "ed-fileinfo--bad" : ""}">${note}</span>
+          ${file || (web && value)
             ? `<button type="button" class="ed-button ed-button--small ed-button--ghost"
-                       data-action="logo-clear" data-kind="${kind}" data-index="${index}">
+                       data-action="${file ? "logo-detach" : "logo-clear"}" data-kind="${kind}" data-index="${index}"
+                       aria-label="Logo von „${esc(entryName)}“ entfernen">
                  Logo entfernen
                </button>`
             : ""}
+        </div>
+        ${error ? `<p class="ed-inline-error" role="alert">${esc(error)}</p>` : ""}
       </div>
     `;
   }
@@ -394,26 +507,26 @@
     return `<img class="ed-thumb" src="${esc(src)}" alt="">`;
   }
 
-  // Kopfzeile eines Eintrags. toggle = false: ohne Auf-/Zuklappen (Karten).
-  function itemHead(kind, index, count, title, subtitle, logo, open, toggle) {
+  // Kopfzeile eines Eintrags. Beide Listen (Stationen und Karten) lassen sich
+  // auf- und zuklappen; der Titel ist eine Überschrift, der Button nennt sein Ziel.
+  function itemHead(kind, index, count, title, subtitle, logo, open) {
     const name = esc(title);
-    const label = toggle
-      ? `<button type="button" class="ed-item-toggle" data-action="toggle-${kind}"
-                data-index="${index}" aria-expanded="${open ? "true" : "false"}">
-          ${thumb(logo)}
-          <span class="ed-item-text">
-            <span class="ed-item-title">${name}</span>
-            <span class="ed-item-sub">${esc(subtitle)}</span>
-          </span>
-          <span class="ed-item-chevron">${icon(open ? "chevron-down" : "chevron-right")}</span>
-        </button>`
-      : `<div class="ed-item-toggle ed-item-toggle--static">
-          ${thumb(logo)}
-          <span class="ed-item-text"><span class="ed-item-title">${name}</span></span>
-        </div>`;
+    const bodyId = `${kind}Body${index}`;
+    const titleId = `${kind}Title${index}`;
     return `
       <div class="ed-item-head">
-        ${label}
+        <h3 class="ed-item-heading">
+          <button type="button" class="ed-item-toggle" data-action="toggle-${kind}"
+                  data-index="${index}" aria-expanded="${open ? "true" : "false"}"
+                  aria-controls="${bodyId}">
+            ${thumb(logo)}
+            <span class="ed-item-text">
+              <span class="ed-item-title" id="${titleId}">${name}</span>
+              ${subtitle ? `<span class="ed-item-sub">${esc(subtitle)}</span>` : ""}
+            </span>
+            <span class="ed-item-chevron">${icon(open ? "chevron-down" : "chevron-right")}</span>
+          </button>
+        </h3>
         <div class="ed-item-actions">
           <button type="button" data-action="${kind}-up" data-index="${index}"
                   aria-label="„${name}“ nach oben"${index === 0 ? " disabled" : ""}>${icon("arrow-up")}</button>
@@ -432,7 +545,7 @@
       list.innerHTML = `
         <div class="ed-empty">
           <p>Noch keine Karte.</p>
-          <button type="button" class="ed-button ed-button--small ed-button--icon" data-action="add-card">${icon("plus")}Karte anlegen</button>
+          <button type="button" class="ed-button ed-button--small ed-button--icon" data-action="add-card">${icon("plus")}Karte hinzufügen</button>
         </div>`;
       return;
     }
@@ -440,24 +553,29 @@
     list.innerHTML = model.cards
       .map((card, index) => {
         const title = card.name || `Karte ${index + 1}`;
+        const open = card._open === true;
         return `
-      <div class="ed-item ed-item--card">
-        ${itemHead("card", index, model.cards.length, title, "", card.logo, true, false)}
-        <div class="ed-item-body">
+      <section class="ed-item ed-item--card${open ? " ed-item--open" : ""}"
+               aria-labelledby="cardTitle${index}">
+        ${itemHead("card", index, model.cards.length, title, "", card.logo, open)}
+        <div class="ed-item-body${open ? "" : " hidden"}" id="cardBody${index}">
           <div class="ed-grid ed-grid--card${plainView() ? " ed-grid--plain" : ""}">
             <label class="ed-field">
               <span>Name</span>
-              <input type="text" data-bind="cards.${index}.name" value="${esc(card.name)}">
+              <input type="text" data-bind="cards.${index}.name" value="${esc(card.name)}"
+                     required aria-required="true">
+              <span class="ed-required" aria-hidden="true">Pflichtfeld</span>
             </label>
             ${plainView() ? "" : `<label class="ed-field">
               <span>Logo-Pfad</span>
               <input type="text" data-bind="cards.${index}.logo" value="${esc(card.logo)}"
                      placeholder="./custom_images/karte.svg">
+              <small class="ed-note">Optional; Pfad beginnt mit ./custom_images/.</small>
             </label>`}
-            ${logoRow("cards", index, card.logo)}
           </div>
+          ${logoRow("cards", index, card.logo)}
         </div>
-      </div>
+      </section>
     `;
       })
       .join("");
@@ -493,7 +611,8 @@
           <label class="ed-field">
             <span>Preis</span>
             <textarea rows="1" data-bind="operators.${index}.${which}.price"
-                      placeholder="z. B. 0,45 €/kWh">${esc(slot.price)}</textarea>
+                      aria-describedby="priceNote${index}${which}">${esc(slot.price)}</textarea>
+            <small class="ed-note" id="priceNote${index}${which}">Optional; z. B. 0,45 €/kWh, mehrzeilig möglich.</small>
           </label>
           <label class="ed-field">
             <span>Hinweis</span>
@@ -517,7 +636,7 @@
       list.innerHTML = `
         <div class="ed-empty">
           <p>Noch keine Ladestation.</p>
-          <button type="button" class="ed-button ed-button--small ed-button--icon" data-action="add-operator">${icon("plus")}Ladestation anlegen</button>
+          <button type="button" class="ed-button ed-button--small ed-button--icon" data-action="add-operator">${icon("plus")}Ladestation hinzufügen</button>
         </div>`;
       return;
     }
@@ -528,50 +647,54 @@
         const title = op.name || `Ladestation ${index + 1}`;
 
         return `
-      <div class="ed-item${open ? " ed-item--open" : ""}">
-        ${itemHead("op", index, model.operators.length, title, operatorSubtitle(op), op.logo, open, true)}
-        <div class="ed-item-body${open ? "" : " hidden"}">
+      <section class="ed-item${open ? " ed-item--open" : ""}" aria-labelledby="opTitle${index}">
+        ${itemHead("op", index, model.operators.length, title, operatorSubtitle(op), op.logo, open)}
+        <div class="ed-item-body${open ? "" : " hidden"}" id="opBody${index}">
 
         <div class="ed-grid">
           <label class="ed-field">
             <span>Name</span>
-            <input type="text" data-bind="operators.${index}.name" value="${esc(op.name)}">
+            <input type="text" data-bind="operators.${index}.name" value="${esc(op.name)}"
+                   required aria-required="true">
+            <span class="ed-required" aria-hidden="true">Pflichtfeld</span>
           </label>
           ${plainView() ? "" : `<label class="ed-field">
             <span>ID</span>
             <input type="text" data-bind="operators.${index}.id" value="${esc(op.id)}"
-                   aria-describedby="opIdNote${index}">
-            <small class="ed-note" id="opIdNote${index}">Intern, muss eindeutig sein.</small>
+                   aria-describedby="opIdNote${index}" required aria-required="true">
+            <small class="ed-note" id="opIdNote${index}">Intern, muss eindeutig sein – Pflichtfeld.</small>
           </label>`}
         </div>
 
         <div class="ed-grid">
-          <div>
+          <div class="ed-field-stack">
             ${plainView() ? `<span class="ed-field"><span>Logo</span></span>` : `<label class="ed-field">
               <span>Logo-Pfad</span>
               <input type="text" data-bind="operators.${index}.logo" value="${esc(op.logo)}"
                      placeholder="./custom_images/betreiber.svg">
+              <small class="ed-note">Optional; Pfad beginnt mit ./custom_images/.</small>
             </label>`}
             ${logoRow("operators", index, op.logo)}
           </div>
           <label class="ed-field">
             <span>Betreiber-Info</span>
             <textarea rows="3" data-bind="operators.${index}.operator_info"
-                      placeholder="optional – erscheint beim Auswählen und muss bestätigt werden">${esc(op.operator_info)}</textarea>
+                      aria-describedby="opInfoNote${index}">${esc(op.operator_info)}</textarea>
+            <small class="ed-note" id="opInfoNote${index}">Optional – erscheint beim Auswählen und muss bestätigt werden.</small>
           </label>
         </div>
 
         <div class="ed-slots">
           ${slotFields(index, "preferred", "Empfohlene Karte", op.preferred)}
           <button type="button" class="ed-swap" data-action="op-swap" data-index="${index}"
-                  aria-label="Empfohlene und alternative Karte tauschen" title="Tauschen">
+                  aria-label="Empfohlene und alternative Karte für „${esc(title)}“ tauschen" title="Tauschen">
             ${icon("swap-horizontal")}
           </button>
           ${slotFields(index, "fallback", "Alternative", op.fallback)}
         </div>
 
         </div>
-      </div>
+      </section>
     `;
       })
       .join("");
@@ -581,23 +704,27 @@
     const select = $("previewSelect");
     if (previewIndex >= model.operators.length) previewIndex = 0;
 
-    select.innerHTML = model.operators
-      .map(
-        (op, index) =>
-          `<option value="${index}"${index === previewIndex ? " selected" : ""}>${esc(
-            op.name || `Ladestation ${index + 1}`
-          )}</option>`
-      )
-      .join("");
+    select.innerHTML = model.operators.length
+      ? model.operators
+          .map(
+            (op, index) =>
+              `<option value="${index}"${index === previewIndex ? " selected" : ""}>${esc(
+                op.name || `Ladestation ${index + 1}`
+              )}</option>`
+          )
+          .join("")
+      : `<option value="">— keine Ladestation —</option>`;
     select.disabled = !model.operators.length;
   }
 
-  function previewCard(slot, title) {
+  function previewCard(slot) {
     const card = model.cards.find((entry) => entry.key === slot.card);
-    if (!card) return `<div class="muted">—</div>`;
+    if (!card) {
+      return `<div class="ed-empty ed-empty--preview">Keine Karte gewählt – bitte in der Ladestation zuordnen.</div>`;
+    }
 
     const logo = card.logo
-      ? `<img class="logo" src="${esc(logoSrc(card.logo))}" alt="${esc(card.name)} Logo">`
+      ? `<img class="logo" src="${esc(logoSrc(card.logo))}" alt="${esc(card.name || "Logo")}">`
       : `<div class="logo" aria-hidden="true"></div>`;
 
     const price = slot.price
@@ -637,7 +764,7 @@
       </div>
 
       <div class="cards">
-        <article class="card-shell card-shell--primary">
+        <article class="card-shell card-shell--primary" aria-label="Empfohlene Karte">
           <div class="shell-head">
             <div class="shell-title">LADEKARTE</div>
             <div class="chip chip--ok">Empfohlen für ${esc(op.name || "…")}</div>
@@ -645,7 +772,7 @@
           <div class="card-inner">${previewCard(op.preferred)}</div>
         </article>
 
-        <article class="card-shell card-shell--secondary">
+        <article class="card-shell card-shell--secondary" aria-label="Alternative Karte">
           <div class="shell-head">
             <div class="shell-title">LADEKARTE ALTERNATIV</div>
           </div>
@@ -655,16 +782,90 @@
     `;
   }
 
+  function plural(count, singular, pluralForm) {
+    return count === 1 ? singular : pluralForm;
+  }
+
+  function countText(errors, warnings) {
+    if (!errors && !warnings) return "Keine Probleme";
+    return `${errors} ${plural(errors, "Fehler", "Fehler")}, ${warnings} ${plural(warnings, "Hinweis", "Hinweise")}`;
+  }
+
+  function applyFieldErrors(issues) {
+    const byPath = new Map();
+    for (const issue of issues) {
+      if (!issue.path) continue;
+      const previous = byPath.get(issue.path);
+      if (!previous || (previous.level !== "error" && issue.level === "error")) {
+        byPath.set(issue.path, issue);
+      }
+    }
+    document.querySelectorAll(".ed-field-error").forEach((node) => node.remove());
+
+    for (const field of document.querySelectorAll("[data-bind]")) {
+      const path = field.getAttribute("data-bind");
+      if (!("baseDescribedby" in field.dataset)) {
+        field.dataset.baseDescribedby = field.getAttribute("aria-describedby") || "";
+      }
+      const base = field.dataset.baseDescribedby.trim();
+      const issue = byPath.get(path);
+      const oldId = field.dataset.fieldErrorId;
+      const container = field.closest(".ed-field");
+
+      if (oldId) {
+        const remaining = (field.getAttribute("aria-describedby") || "")
+          .split(/\s+/)
+          .filter((id) => id && id !== oldId);
+        if (remaining.length) field.setAttribute("aria-describedby", remaining.join(" "));
+        else field.removeAttribute("aria-describedby");
+      }
+      if (!issue || !container) {
+        field.removeAttribute("aria-invalid");
+        field.removeAttribute("data-field-warning");
+        delete field.dataset.fieldErrorId;
+        continue;
+      }
+
+      const id = `fieldError-${path.replace(/[^a-z0-9]+/gi, "-")}`;
+      const message = document.createElement("small");
+      message.className = `ed-field-error${issue.level === "warn" ? " ed-field-error--warn" : ""}`;
+      message.id = id;
+      message.textContent = issue.message;
+      container.appendChild(message);
+
+      field.dataset.fieldErrorId = id;
+      if (issue.level === "error") field.setAttribute("aria-invalid", "true");
+      else field.setAttribute("data-field-warning", "true");
+      const described = [base, id].filter(Boolean).join(" ");
+      field.setAttribute("aria-describedby", described);
+    }
+  }
+
   function renderIssues() {
     const box = $("issues");
-    const issues = checkModel();
-    const errors = issues.filter((issue) => issue.level === "error").length;
-    const warnings = issues.length - errors;
+    const summary = $("issueSummary");
+    if (initialLoading) {
+      summary.textContent = "Wird geprüft …";
+      summary.className = "ed-status-pill";
+      box.innerHTML = "";
+      applyFieldErrors([]);
+      return;
+    }
 
-    announceIssues(loadError ? errors + 1 : errors, warnings);
+    const issues = checkModel();
+    const errors = issues.filter((issue) => issue.level === "error").length + (loadError ? 1 : 0);
+    const warnings = issues.filter((issue) => issue.level === "warn").length;
+
+    announceIssues(issues, loadError);
+    applyFieldErrors(issues);
+
+    summary.textContent = countText(errors, warnings);
+    summary.className =
+      "ed-status-pill " +
+      (errors ? "ed-status-pill--error" : warnings ? "ed-status-pill--warn" : "ed-status-pill--ok");
 
     if (!loadError && !issues.length) {
-      box.innerHTML = `<div class="ed-issue ed-issue--ok">Keine Probleme gefunden.</div>`;
+      box.innerHTML = `<div class="ed-issue ed-issue--ok">Alles in Ordnung.</div>`;
       return;
     }
 
@@ -672,27 +873,43 @@
     const word = (level) => (level === "error" ? "Fehler" : "Hinweis");
     const rows = [];
     if (loadError) {
-      rows.push(`<li class="ed-issue ed-issue--error"><span class="ed-issue-kind">Fehler</span> ${esc(loadError)}</li>`);
+      rows.push(
+        `<li class="ed-issue ed-issue--error"><span class="ed-issue-kind">Fehler</span> ${esc(loadError)}</li>`
+      );
     }
     for (const issue of issues) {
+      const content =
+        `<span class="ed-issue-kind">${word(issue.level)}</span> ` +
+        `<strong>${esc(issue.where)}:</strong> ${esc(issue.message)}`;
+      const field = issue.path
+        ? document.querySelector(`[data-bind="${CSS.escape(issue.path)}"]`)
+        : null;
       rows.push(
-        `<li class="ed-issue ed-issue--${issue.level}"><span class="ed-issue-kind">${word(issue.level)}</span> ` +
-          `<strong>${esc(issue.where)}:</strong> ${esc(issue.message)}</li>`
+        `<li class="ed-issue ed-issue--${issue.level}">${
+          field
+            ? `<button type="button" class="ed-issue-link" data-focus-path="${esc(issue.path)}">${content}</button>`
+            : content
+        }</li>`
       );
     }
 
-    const total = loadError ? errors + 1 : errors;
-    box.innerHTML =
-      `<div class="ed-issue-head">${total} Fehler, ${warnings} Hinweise</div>` +
-      `<ul class="ed-issue-list">${rows.join("")}</ul>`;
+    box.innerHTML = `<ul class="ed-issue-list">${rows.join("")}</ul>`;
   }
 
-  // Prüfergebnis ansagen – nur wenn sich die Zahlen ändern, und erst wenn das
-  // Tippen kurz ruht (refresh() läuft bei jedem Tastendruck).
+  // Prüfergebnis ansagen – mit konkreten Meldungen, nur bei Änderung und erst
+  // wenn das Tippen kurz ruht (refresh() läuft bei jedem Tastendruck).
   let issueTimer = null;
   let issueSpoken = "";
-  function announceIssues(errors, warnings) {
-    const text = errors || warnings ? `${errors} Fehler, ${warnings} Hinweise` : "Keine Probleme";
+  function announceIssues(issues, loadError) {
+    const errors = issues.filter((issue) => issue.level === "error").length + (loadError ? 1 : 0);
+    const warnings = issues.filter((issue) => issue.level === "warn").length;
+    const details = [];
+    if (loadError) details.push(loadError);
+    for (const issue of issues.slice(0, 3)) details.push(`${issue.where}: ${issue.message}`);
+    if (issues.length > 3) details.push(`und ${issues.length - 3} weitere`);
+    const text = errors || warnings
+      ? `${countText(errors, warnings)}. ${details.join(" ")}`
+      : "Keine Probleme";
     clearTimeout(issueTimer);
     issueTimer = setTimeout(() => {
       if (text === issueSpoken) return;
@@ -708,9 +925,27 @@
     }, 50);
   }
 
+  function focusTokenFor(element) {
+    if (!element || element === document.body) return null;
+    if (element.id) return `#${CSS.escape(element.id)}`;
+    const bind = element.getAttribute && element.getAttribute("data-bind");
+    if (bind) return `[data-bind="${CSS.escape(bind)}"]`;
+    const action = element.getAttribute && element.getAttribute("data-action");
+    if (action) {
+      const parts = [`data-action="${CSS.escape(action)}"`];
+      for (const attr of ["data-kind", "data-index", "data-choice"]) {
+        const value = element.getAttribute(attr);
+        if (value !== null) parts.push(`${attr}="${CSS.escape(value)}"`);
+      }
+      return `[${parts.join("][")}]`;
+    }
+    return null;
+  }
+
   // Nach dem Neuaufbau einer Liste den Fokus wieder an die passende Stelle setzen.
   function focusAfterRender(selectors) {
     for (const selector of selectors) {
+      if (!selector) continue;
       const element = document.querySelector(selector);
       if (element && !element.disabled) {
         element.focus();
@@ -719,50 +954,154 @@
     }
   }
 
+  function captureAndRender(callback) {
+    const token = focusTokenFor(document.activeElement);
+    callback();
+    if (token) focusAfterRender([token]);
+  }
+
+  function autoGrowTextarea(textarea) {
+    if (!textarea || textarea.tagName !== "TEXTAREA") return;
+    textarea.style.height = "auto";
+    const height = Math.min(textarea.scrollHeight, 240);
+    textarea.style.height = `${Math.max(height, 44)}px`;
+  }
+
+  function autoGrowAll() {
+    document.querySelectorAll(".ed-field textarea").forEach(autoGrowTextarea);
+  }
+
+  function focusIssuePath(path) {
+    const match = /^(cards|operators)\.(\d+)\./.exec(path);
+    if (match) {
+      const kind = match[1] === "cards" ? "card" : "op";
+      const index = Number(match[2]);
+      const entry = kind === "card" ? model.cards[index] : model.operators[index];
+      if (entry && !entry._open) {
+        const list = kind === "card" ? model.cards : model.operators;
+        for (const other of list) other._open = false;
+        entry._open = true;
+        if (kind === "op") {
+          previewIndex = index;
+          renderOperators();
+          renderPreviewSelect();
+          renderPreview();
+        } else {
+          renderCards();
+        }
+        autoGrowAll();
+      }
+    }
+    const field = document.querySelector(`[data-bind="${CSS.escape(path)}"]`);
+    if (field) {
+      field.focus();
+      field.scrollIntoView({ block: "center" });
+    }
+  }
+
+  $("issues").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-focus-path]");
+    if (!button) return;
+    focusIssuePath(button.getAttribute("data-focus-path"));
+  });
+
   function renderYaml() {
     $("yamlOutput").textContent = L.toYaml(model);
   }
 
   function updateButtons() {
     const issues = checkModel();
-    const errors = issues.some((issue) => issue.level === "error");
+    const errorCount = issues.filter((issue) => issue.level === "error").length;
+    const errors = errorCount > 0;
     const logoCount = attachedLogos().length;
     const withLogos = logoCount > 0;
+    const reason = errors
+      ? `${errorCount} ${plural(errorCount, "Fehler", "Fehler")} – zuerst in der Prüfung beheben.`
+      : "";
 
     $("serverSave").disabled = errors || saving;
+    $("serverSave").textContent = saving ? "Speichert …" : "Speichern";
+    $("serverSave").setAttribute("aria-busy", String(saving));
     $("downloadYaml").disabled = errors;
     $("downloadZip").disabled = errors || !withLogos;
     $("downloadZip").textContent = withLogos
-      ? `ZIP (${logoCount} Logo${logoCount === 1 ? "" : "s"})`
-      : "ZIP";
+      ? `ZIP mit Logos (${logoCount})`
+      : "ZIP mit Logos";
+
+    const saveReason = $("saveReason");
+    saveReason.textContent = reason;
+    saveReason.classList.toggle("hidden", !reason);
+
+    const downloadReason = $("downloadReason");
+    downloadReason.textContent = reason;
+    downloadReason.classList.toggle("hidden", !reason);
 
     // Genau ein gefüllter Knopf: mit eingerichtetem Server das Speichern dort,
-    // sonst der Download.
+    // sonst der Download. Auf schmalen Geräten steht er in der Aktionsleiste,
+    // die Panel-Knöpfe bleiben dort sekundär.
     const serverMode = mode === "web";
     $("downloadZip").classList.toggle("ed-button--primary", !serverMode && withLogos);
     $("downloadYaml").classList.toggle("ed-button--primary", !serverMode && !withLogos);
 
     $("saveHint").innerHTML = withLogos
-      ? `ZIP mit <code>custom_data.yaml</code> und ${logoCount} Logo-Datei(en) für ` +
+      ? `ZIP mit <code>custom_data.yaml</code> und ${logoCount} Logo-${plural(logoCount, "Datei", "Dateien")} für ` +
         `<code>custom_images/</code> – im Webroot entpacken.`
       : `<code>custom_data.yaml</code> neben <code>index.html</code> legen. Ein ZIP gibt es, ` +
         `sobald Logos angehängt sind.`;
+
+    const canPrimary = serverMode
+      ? server.https && server.configured && server.authenticated
+      : true;
+    const actionPrimary = $("actionPrimary");
+    actionPrimary.classList.toggle("hidden", !canPrimary);
+    if (serverMode) {
+      actionPrimary.textContent = saving ? "Speichert …" : "Speichern";
+      actionPrimary.disabled = errors || saving;
+      actionPrimary.setAttribute("aria-busy", String(saving));
+    } else if (withLogos) {
+      actionPrimary.textContent = `ZIP mit Logos (${logoCount})`;
+      actionPrimary.disabled = errors;
+      actionPrimary.setAttribute("aria-busy", "false");
+    } else {
+      actionPrimary.textContent = "Nur YAML";
+      actionPrimary.disabled = errors;
+      actionPrimary.setAttribute("aria-busy", "false");
+    }
+    const actionReason = $("actionReason");
+    actionReason.textContent = reason;
+    actionReason.classList.toggle("hidden", !reason);
+
+    const actionIssues = $("actionIssues");
+    const warningCount = issues.filter((issue) => issue.level === "warn").length;
+    actionIssues.textContent = errors
+      ? `Prüfung: ${errorCount} ${plural(errorCount, "Fehler", "Fehler")}`
+      : warningCount
+        ? `Prüfung: ${warningCount} ${plural(warningCount, "Hinweis", "Hinweise")}`
+        : "Prüfung: in Ordnung";
+    actionIssues.classList.toggle("ed-button--attention", errors);
+
     showDirty();
   }
 
   function showDirty() {
-    document.querySelectorAll("[data-dirty]").forEach((note) => note.classList.toggle("hidden", !dirty));
+    document.querySelectorAll("[data-dirty]").forEach((note) => {
+      note.classList.toggle("hidden", !dirty);
+      if (note.id === "docState") note.textContent = dirty ? "Ungespeichert" : "";
+    });
   }
 
   function renderAll() {
-    renderMeta();
-    renderCards();
-    renderOperators();
-    renderPreviewSelect();
-    renderPreview();
-    renderIssues();
-    renderYaml();
-    updateButtons();
+    captureAndRender(() => {
+      renderMeta();
+      renderCards();
+      renderOperators();
+      renderPreviewSelect();
+      renderPreview();
+      renderIssues();
+      renderYaml();
+      updateButtons();
+      autoGrowAll();
+    });
   }
 
   function refresh() {
@@ -783,16 +1122,21 @@
         throw new Error("Die Datei enthält keine LADEGAMS-Konfiguration.");
       }
       model = L.toModel(data);
-      for (const card of model.cards) usedCardKeys.add(card.key);
+      model.cards.forEach((card, index) => {
+        usedCardKeys.add(card.key);
+        card._open = index === 0;
+      });
       releasePreviewUrls();
       logoFiles.clear();
       logoStatus.clear();
+      logoErrors.clear();
       previewIndex = 0;
       dirty = false;
       showDirty();
       $("fileInfo").textContent = name || "";
       prepareWebView();
       renderAll();
+      announce(`${name || "Konfiguration"} geladen`);
       return true;
     } catch (err) {
       loadError = `Datei nicht lesbar: ${err.message}`;
@@ -817,6 +1161,38 @@
 
   /* ------------------------------------------------------------- Aktionen */
 
+  function updateEntryMenuLabels(kind, index, title) {
+    const list = kind === "card" ? "#cardsList" : "#operatorsList";
+    const entry = kind === "card" ? model.cards[index] : model.operators[index];
+    const logoKind = kind === "card" ? "cards" : "operators";
+    const update = (selector, label) => {
+      const button = document.querySelector(`${list} ${selector}`);
+      if (button) button.setAttribute("aria-label", label);
+    };
+    update(`[data-action="${kind}-up"][data-index="${index}"]`, `„${title}“ nach oben`);
+    update(`[data-action="${kind}-down"][data-index="${index}"]`, `„${title}“ nach unten`);
+    update(`[data-action="${kind}-remove"][data-index="${index}"]`, `„${title}“ löschen`);
+    update(
+      `[data-action="logo-pick"][data-kind="${logoKind}"][data-index="${index}"]`,
+      `${entry && entry.logo ? "Logo ersetzen …" : "Logo hochladen …"} für „${title}“`
+    );
+    update(
+      `[data-action="logo-choose"][data-kind="${logoKind}"][data-index="${index}"]`,
+      `Vorhandenes Logo für „${title}“ wählen`
+    );
+    update(
+      `[data-action="logo-detach"][data-kind="${logoKind}"][data-index="${index}"], ` +
+        `[data-action="logo-clear"][data-kind="${logoKind}"][data-index="${index}"]`,
+      `Logo von „${title}“ entfernen`
+    );
+    if (kind === "op") {
+      update(
+        `[data-action="op-swap"][data-index="${index}"]`,
+        `Empfohlene und alternative Karte für „${title}“ tauschen`
+      );
+    }
+  }
+
   document.addEventListener("input", (event) => {
     const input = event.target;
     if (input.matches("input[type=file]")) return;
@@ -826,25 +1202,42 @@
 
     setPath(path, input.value);
     markDirty();
+    if (input.tagName === "TEXTAREA") autoGrowTextarea(input);
 
     if (path.endsWith(".card")) {
       renderPreviewSelect();
       renderPreview();
     }
 
-    // Kartenname: Kopfzeile der Karte und Auswahllisten der Stationen sofort nachziehen.
+    // Kartenname: Kopfzeile der Karte, Menü-Labels und Auswahllisten der Stationen
+    // sofort nachziehen; der Fokus bleibt im Namensfeld.
     const cardName = /^cards\.(\d+)\.name$/.exec(path);
     if (cardName) {
       const index = Number(cardName[1]);
-      const title = document.querySelectorAll("#cardsList .ed-item-title")[index];
-      if (title) title.textContent = input.value || `Karte ${index + 1}`;
+      const titleText = input.value || `Karte ${index + 1}`;
+      const title = document.querySelector(`#cardTitle${index}`);
+      if (title) title.textContent = titleText;
+      updateEntryMenuLabels("card", index, titleText);
       renderOperators();
+      autoGrowAll();
     }
     const opName = /^operators\.(\d+)\.name$/.exec(path);
     if (opName) {
       const index = Number(opName[1]);
-      const title = document.querySelectorAll("#operatorsList .ed-item-title")[index];
-      if (title) title.textContent = input.value || `Ladestation ${index + 1}`;
+      const titleText = input.value || `Ladestation ${index + 1}`;
+      const title = document.querySelector(`#opTitle${index}`);
+      if (title) title.textContent = titleText;
+      updateEntryMenuLabels("op", index, titleText);
+    }
+    const cardLogo = /^cards\.(\d+)\.logo$/.exec(path);
+    if (cardLogo) {
+      const index = Number(cardLogo[1]);
+      updateEntryMenuLabels("card", index, entryDisplayName("cards", index));
+    }
+    const opLogo = /^operators\.(\d+)\.logo$/.exec(path);
+    if (opLogo) {
+      const index = Number(opLogo[1]);
+      updateEntryMenuLabels("op", index, entryDisplayName("operators", index));
     }
     refresh();
   });
@@ -862,9 +1255,17 @@
       if (!entry) return;
 
       input.value = "";
+      const errorKey = `${kind}:${index}`;
+      const setLogoError = (text) => {
+        logoErrors.set(errorKey, text);
+        captureAndRender(() => {
+          renderCards();
+          renderOperators();
+        });
+        announce(text);
+      };
       if (file.size > logoMaxBytes) {
-        loadError = `Logo „${file.name}“ ist größer als ${megabytes(logoMaxBytes)}. Bitte verkleinern.`;
-        renderIssues();
+        setLogoError(`Logo „${file.name}“ ist größer als ${megabytes(logoMaxBytes)}. Bitte verkleinern.`);
         return;
       }
 
@@ -874,22 +1275,20 @@
         let removed = [];
         const type = detectImageType(bytes);
         if (!type) {
-          loadError = `Logo „${file.name}“: nur PNG, JPG, WebP oder SVG sind möglich.`;
-          renderIssues();
+          setLogoError(`Logo „${file.name}“: nur PNG, JPG, WebP oder SVG sind möglich.`);
           return;
         }
         if (type === ".svg" && server.available && server.svg === false) {
-          loadError =
+          setLogoError(
             `Logo „${file.name}“: Dieser Server kann SVG-Dateien nicht prüfen (PHP-Erweiterung ` +
-            "dom fehlt). Bitte das Logo als PNG exportieren.";
-          renderIssues();
+              "dom fehlt). Bitte das Logo als PNG exportieren."
+          );
           return;
         }
         if (type === ".svg") {
           const cleaned = cleanSvg(bytes);
           if (cleaned.problem) {
-            loadError = `Logo „${file.name}“ abgelehnt: ${cleaned.problem}. Bitte als PNG exportieren.`;
-            renderIssues();
+            setLogoError(`Logo „${file.name}“ abgelehnt: ${cleaned.problem}. Bitte als PNG exportieren.`);
             return;
           }
           bytes = cleaned.bytes;
@@ -902,14 +1301,20 @@
         const sameType = ext === type || (type === ".jpg" && ext === ".jpeg");
         if (!sameType) name = `${dot > 0 ? name.slice(0, dot) : name}${type}`;
 
-        loadError = "";
+        logoErrors.delete(errorKey);
         const path = uniqueLogoPath(name, entry);
         logoFiles.set(path, { name: file.name, bytes, removed, type: type === ".svg" ? "image/svg+xml" : "" });
         logoStatus.delete(path);
         entry.logo = path;
         markDirty();
         renderAll();
+        focusAfterRender([
+          `[data-action="logo-pick"][data-kind="${kind}"][data-index="${index}"]`,
+          `[data-action="logo-choose"][data-kind="${kind}"][data-index="${index}"]`
+        ]);
+        announce(`Logo „${file.name}“ angehängt`);
       };
+      reader.onerror = () => setLogoError(`Logo „${file.name}“ konnte nicht gelesen werden.`);
       reader.readAsArrayBuffer(file);
       return;
     }
@@ -966,6 +1371,7 @@
     if (action === "add-card") {
       const key = L.newCardKey(model, usedCardKeys);
       usedCardKeys.add(key);
+      for (const card of model.cards) card._open = false;
       model.cards.push({
         key,
         name: "",
@@ -973,12 +1379,21 @@
         extra: {},
         _open: true
       });
+      message = "Karte hinzugefügt";
       focus = [`[data-bind="cards.${model.cards.length - 1}.name"]`];
     } else if (action === "toggle-card") {
       const card = model.cards[index];
-      card._open = card._open === false;
+      const open = card._open !== true;
+      for (const other of model.cards) other._open = false;
+      card._open = open;
       renderCards();
       renderPreview();
+      autoGrowAll();
+      focusAfterRender([`[data-action="toggle-card"][data-index="${index}"]`]);
+      if (open) {
+        const item = document.querySelector(`[data-action="toggle-card"][data-index="${index}"]`);
+        if (item) item.closest(".ed-item").scrollIntoView({ block: "nearest" });
+      }
       return;
     } else if (action === "card-up") move(model.cards, index, index - 1);
     else if (action === "card-down") move(model.cards, index, index + 1);
@@ -992,8 +1407,8 @@
       if (
         users.length &&
         !window.confirm(
-          `„${cardLabel(card)}“ ist ${users.length} Ladestation(en) zugeordnet. ` +
-            "Trotzdem löschen? Dort steht danach „— keine —“."
+          `„${cardLabel(card)}“ ist ${users.length} ${plural(users.length, "Ladestation", "Ladestationen")} ` +
+            "zugeordnet. Trotzdem löschen? Dort steht danach „— keine —“."
         )
       ) {
         return;
@@ -1009,8 +1424,14 @@
       if (!entry) return;
       const path = entry.logo;
       entry.logo = "";
+      logoErrors.delete(`${kind}:${index}`);
       // Teilt ein anderer Eintrag den Anhang, bleibt er für diesen erhalten.
       if (!referencedPaths().has(path)) logoFiles.delete(path);
+      focus = [
+        `[data-action="logo-choose"][data-kind="${kind}"][data-index="${index}"]`,
+        `[data-action="logo-pick"][data-kind="${kind}"][data-index="${index}"]`
+      ];
+      message = "Logo entfernt";
     } else if (action === "logo-use") {
       const choice = shownChoices[Number(button.getAttribute("data-choice"))];
       const target = logoTarget;
@@ -1018,7 +1439,15 @@
       if (!choice || !target) return;
       const entry = target.kind === "cards" ? model.cards[target.index] : model.operators[target.index];
       if (!entry) return;
+      if (entry.logo === choice.path) {
+        focusAfterRender([
+          `[data-action="logo-choose"][data-kind="${target.kind}"][data-index="${target.index}"]`,
+          `[data-action="logo-pick"][data-kind="${target.kind}"][data-index="${target.index}"]`
+        ]);
+        return;
+      }
       entry.logo = choice.path;
+      logoErrors.delete(`${target.kind}:${target.index}`);
       focus = [
         `[data-action="logo-choose"][data-kind="${target.kind}"][data-index="${target.index}"]`,
         `[data-action="logo-pick"][data-kind="${target.kind}"][data-index="${target.index}"]`
@@ -1030,6 +1459,12 @@
       const entry = kind === "cards" ? model.cards[index] : model.operators[index];
       if (!entry) return;
       entry.logo = "";
+      logoErrors.delete(`${kind}:${index}`);
+      focus = [
+        `[data-action="logo-choose"][data-kind="${kind}"][data-index="${index}"]`,
+        `[data-action="logo-pick"][data-kind="${kind}"][data-index="${index}"]`
+      ];
+      message = "Logo entfernt";
     }
     else if (action === "add-operator") {
       model.operators.push({
@@ -1044,6 +1479,7 @@
       });
       for (const other of model.operators.slice(0, -1)) other._open = false;
       previewIndex = model.operators.length - 1;
+      message = "Ladestation hinzugefügt";
       focus = [`[data-bind="operators.${model.operators.length - 1}.name"]`];
     } else if (action === "toggle-op") {
       // Immer nur eine Station offen; die Vorschau zeigt die geöffnete.
@@ -1053,6 +1489,7 @@
       op._open = open;
       if (open) previewIndex = index;
       renderOperators();
+      autoGrowAll();
       renderPreviewSelect();
       renderPreview();
       focusAfterRender([`[data-action="toggle-op"][data-index="${index}"]`]);
@@ -1068,6 +1505,7 @@
       op.fallback = preferred;
       markDirty();
       renderOperators();
+      autoGrowAll();
       renderPreview();
       renderYaml();
       renderIssues();
@@ -1098,7 +1536,8 @@
     event.target.value = "";
   });
 
-  async function loadFromServer() {
+  async function loadFromServer(button) {
+    if (button) setBusy(button, true, "Lädt …");
     loadError = "";
     try {
       // Über den Endpunkt kommt die Version mit, gegen die später gespeichert wird.
@@ -1108,6 +1547,7 @@
           ? "Beispielkonfiguration (noch keine eigene custom_data.yaml)"
           : "custom_data.yaml (vom Server)";
         if (loadText(body.yaml, label)) serverVersion = body.version;
+        serverMessage("", "");
         return;
       }
       // Ohne PHP: eigene Datei, sonst das Beispiel.
@@ -1119,19 +1559,24 @@
         label = "Beispielkonfiguration (noch keine eigene custom_data.yaml)";
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      loadText(await res.text(), label);
+      if (loadText(await res.text(), label)) manualMessage("", "");
     } catch (err) {
       loadError =
         "Die Datei konnte nicht vom Server geladen werden. Wenn die Seite lokal per " +
         "file:// geöffnet ist, bitte die Datei über „Datei öffnen“ auswählen.";
       renderIssues();
+      announce(loadError);
+    } finally {
+      if (button) setBusy(button, false);
+      updateButtons();
     }
   }
 
   // Manuell in der Datei-Leiste, web-verwaltet in der Karte "Auf dem Server speichern"
   ["exampleButton", "serverReload"].forEach((id) => {
-    $(id).addEventListener("click", () => {
-      if (confirmDiscard()) loadFromServer();
+    const button = $(id);
+    button.addEventListener("click", () => {
+      if (confirmDiscard()) loadFromServer(button);
     });
   });
 
@@ -1142,7 +1587,7 @@
     dirty = false;
     showDirty();
     model = L.emptyModel();
-    model.cards.push({ key: "karte1", name: "", logo: "", extra: {} });
+    model.cards.push({ key: "karte1", name: "", logo: "", extra: {}, _open: true });
     model.operators.push({
       id: "station1",
       name: "",
@@ -1150,21 +1595,28 @@
       operator_info: "",
       preferred: { card: "karte1", price: "", info: "" },
       fallback: { card: "karte1", price: "", info: "" },
-      extra: {}
+      extra: {},
+      _open: true
     });
     releasePreviewUrls();
     logoFiles.clear();
     logoStatus.clear();
+    logoErrors.clear();
     previewIndex = 0;
     loadError = "";
+    manualMessage("", "");
+    serverMessage("", "");
     $("fileInfo").textContent = "neue Konfiguration";
     renderAll();
+    announce("Neue Konfiguration begonnen");
   });
 
-  $("logoCheckButton").addEventListener("click", () => checkLogos());
+  $("logoCheckButton").addEventListener("click", () => checkLogos($("logoCheckButton")));
 
-  async function checkLogos() {
+  async function checkLogos(button) {
+    if (button) setBusy(button, true, "Prüfe Logos …");
     logoStatus.clear();
+    logoErrors.clear();
     const paths = new Set();
     for (const card of model.cards) if (card.logo) paths.add(card.logo);
     for (const op of model.operators) if (op.logo) paths.add(op.logo);
@@ -1186,8 +1638,21 @@
       })
     );
 
-    renderCards();
-    renderOperators();
+    captureAndRender(() => {
+      renderCards();
+      renderOperators();
+      renderIssues();
+    });
+    autoGrowAll();
+    if (button) setBusy(button, false);
+    const found = [...paths].filter((path) => logoStatus.get(path) === "ok").length;
+    const missing = paths.size - found;
+    announce(
+      paths.size
+        ? `Logos geprüft: ${found} ${plural(found, "Logo", "Logos")} gefunden` +
+            (missing ? `, ${missing} ${plural(missing, "Logo", "Logos")} fehlen.` : ".")
+        : "Keine Logos zu prüfen."
+    );
   }
 
   $("toggleYaml").addEventListener("click", () => {
@@ -1216,14 +1681,34 @@
     if (yaml === null) return;
     const stamp = new Date().toISOString().slice(0, 10);
     download(new Blob([yaml], { type: "text/yaml;charset=utf-8" }), `custom_data-${stamp}.yaml`);
+    serverMessage(
+      "ok",
+      "Sicherungskopie als YAML heruntergeladen. Der Speicherstand im Editor bleibt unverändert."
+    );
+    announce("Sicherungskopie als YAML heruntergeladen");
   });
 
   $("downloadYaml").addEventListener("click", () => {
     const yaml = exportYaml();
     if (yaml === null) return;
+    const logos = attachedLogos().length;
     download(new Blob([yaml], { type: "text/yaml;charset=utf-8" }), "custom_data.yaml");
-    dirty = false;
-    showDirty();
+    if (logos) {
+      dirty = true;
+      showDirty();
+      manualMessage(
+        "info",
+        `Nur YAML heruntergeladen: ${logos} angehängte ${plural(logos, "Logo-Datei ist", "Logo-Dateien sind")} ` +
+          "nicht enthalten. Dafür das ZIP herunterladen."
+      );
+      announce(`YAML heruntergeladen. ${logos} angehängte Logos sind nicht enthalten.`);
+    } else {
+      dirty = false;
+      showDirty();
+      manualMessage("ok", "YAML heruntergeladen.");
+      announce("YAML heruntergeladen");
+    }
+    updateButtons();
   });
 
   $("downloadZip").addEventListener("click", () => {
@@ -1237,31 +1722,40 @@
     download(new Blob([zip], { type: "application/zip" }), "ladegams-konfiguration.zip");
     dirty = false;
     showDirty();
+    manualMessage("ok", "ZIP mit Konfiguration und Logos heruntergeladen.");
+    announce("ZIP heruntergeladen");
+    updateButtons();
   });
 
   /* --------------------------------------------------------- Ziehen & Ablegen */
 
+  function hasDraggedFiles(event) {
+    const types = event.dataTransfer && event.dataTransfer.types;
+    return Boolean(types && [...types].includes("Files"));
+  }
+
   // Datei ablegen = Datei öffnen; das gibt es nur im manuellen Modus.
+  // Textauswahl und Links lösen das Overlay nicht aus.
   ["dragenter", "dragover"].forEach((type) =>
     document.addEventListener(type, (event) => {
+      if (mode !== "manual" || !hasDraggedFiles(event)) return;
       event.preventDefault();
-      if (mode !== "manual") return;
       document.body.classList.add("ed-dragging");
     })
   );
 
-  ["dragleave", "drop"].forEach((type) =>
-    document.addEventListener(type, (event) => {
-      event.preventDefault();
-      if (type === "dragleave" && event.relatedTarget) return;
-      document.body.classList.remove("ed-dragging");
-    })
-  );
-
-  document.addEventListener("drop", (event) => {
-    const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
-    if (file && mode === "manual") loadFile(file);
+  document.addEventListener("dragleave", (event) => {
+    if (event.relatedTarget) return;
+    document.body.classList.remove("ed-dragging");
   });
+  document.addEventListener("drop", (event) => {
+    if (mode !== "manual" || !hasDraggedFiles(event)) return;
+    event.preventDefault();
+    document.body.classList.remove("ed-dragging");
+    const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+    if (file) loadFile(file);
+  });
+  window.addEventListener("blur", () => document.body.classList.remove("ed-dragging"));
 
   /* ------------------------------------------------- Auf dem Server speichern */
 
@@ -1299,9 +1793,35 @@
     badge.textContent = mode === "web" ? "Web-verwaltet" : "Manuell (YAML)";
     badge.classList.toggle("ed-mode--web", mode === "web");
     $("modeTip").textContent = MODE_TIPS[mode];
+    $("modeSummary").textContent =
+      mode === "web"
+        ? "Web-verwaltet: Nach der Anmeldung wird die Konfiguration direkt auf dem Server gespeichert – mit Sicherungen."
+        : "Manuell (YAML): Konfiguration bearbeiten, als Datei herunterladen und per FTP auf den Server hochladen.";
+    setModeTip(false);
     prepareWebView();
     if (model) renderAll();
   }
+
+  // Auf schmalen Geräten steht der Serverbereich oben (Anmelden/Speichern),
+  // auf Desktop bleibt er in der rechten Spalte. Das DOM wandert mit, damit
+  // Lese- und Fokusreihenfolge der sichtbaren Reihenfolge entsprechen.
+  const desktopLayout = window.matchMedia("(min-width: 1100px)");
+  function placeServerPanel() {
+    const panel = $("serverPanel");
+    const layout = document.querySelector(".ed-layout");
+    const main = document.querySelector(".ed-main");
+    const rail = document.querySelector(".ed-rail");
+    if (!panel || !layout || !main || !rail) return;
+    const focus = focusTokenFor(document.activeElement);
+    if (desktopLayout.matches) {
+      if (panel.parentElement !== rail) rail.insertBefore(panel, rail.firstChild);
+    } else if (panel.parentElement !== layout) {
+      layout.insertBefore(panel, main);
+    }
+    if (focus) focusAfterRender([focus]);
+  }
+  if (desktopLayout.addEventListener) desktopLayout.addEventListener("change", placeServerPanel);
+  else if (desktopLayout.addListener) desktopLayout.addListener(placeServerPanel);
 
   // Web-verwaltet zeigt keine IDs und Dateipfade (plainView): Der Editor vergibt
   // IDs selbst, repariert ungültige und prüft die Logos von sich aus.
@@ -1333,13 +1853,27 @@
       "Editor selbst. Zurück zu „Manuell“ geht nur über den Server (FTP)."
   };
 
-  // Tooltip der Betriebsart: Esc blendet ihn aus (WCAG 1.4.13), bis Maus oder
-  // Fokus die Plakette verlassen.
-  $("modeBadge").addEventListener("keydown", (event) => {
-    if (event.key === "Escape") $("modeWrap").classList.add("ed-tip-off");
+  function setModeTip(open) {
+    $("modeWrap").classList.toggle("is-open", open);
+    $("modeBadge").setAttribute("aria-expanded", String(open));
+  }
+
+  // Betriebsart-Erklärung: echter Button mit Klick/Tap, Esc und Klick außerhalb.
+  $("modeBadge").addEventListener("click", () => {
+    setModeTip(!$("modeWrap").classList.contains("is-open"));
   });
-  ["mouseleave", "focusout"].forEach((type) => {
-    $("modeWrap").addEventListener(type, () => $("modeWrap").classList.remove("ed-tip-off"));
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !$("modeWrap").classList.contains("is-open")) return;
+    setModeTip(false);
+    $("modeBadge").focus();
+  });
+  document.addEventListener("click", (event) => {
+    if (!$("modeWrap").classList.contains("is-open") || $("modeWrap").contains(event.target)) return;
+    setModeTip(false);
+  });
+  document.addEventListener("focusin", (event) => {
+    if (!$("modeWrap").classList.contains("is-open") || $("modeWrap").contains(event.target)) return;
+    setModeTip(false);
   });
 
   async function api(action, payload) {
@@ -1380,16 +1914,73 @@
     box.textContent = text || "";
   }
 
-  function serverMessage(level, text) {
+  function manualMessage(level, text) {
+    const box = $("manualMessage");
+    if (!text) {
+      box.className = "ed-issue ed-msg ed-msg--wide";
+      box.textContent = "";
+      manualMessageKind = "";
+      return;
+    }
+    box.className = `ed-issue ed-msg ed-msg--wide ed-issue--${level}`;
+    box.textContent = text;
+    manualMessageKind = level;
+  }
+
+  function presentServerError(message, done) {
+    const raw = String(message || "Unbekannter Fehler.");
+    let text = raw;
+    let details = "";
+    if (plainView()) {
+      const rules = [
+        [
+          /custom_data\.yaml ist nicht beschreibbar/i,
+          "Die Konfiguration kann nicht gespeichert werden, weil der Webserver im Zielordner keine Schreibrechte hat."
+        ],
+        [
+          /custom_images\/ ist nicht beschreibbar/i,
+          "Neue Logos können nicht gespeichert werden, weil der Webserver im Logo-Ordner keine Schreibrechte hat."
+        ],
+        [
+          /custom_images\/ ist voll/i,
+          "Es können keine weiteren Logos gespeichert werden: Das Logo-Limit des Servers ist erreicht."
+        ],
+        [
+          /custom_images\/ lässt sich nicht anlegen/i,
+          "Der Logo-Ordner kann nicht angelegt werden; die Schreibrechte des Webservers fehlen."
+        ]
+      ];
+      for (const [pattern, generic] of rules) {
+        if (pattern.test(raw)) {
+          text = generic;
+          details = raw;
+          break;
+        }
+      }
+    }
+    return { text: text + (done ? ` ${done}` : ""), details };
+  }
+
+  function serverMessage(level, text, details) {
     // Die Meldung bleibt immer im DOM (Live-Region); leer ist sie nur unsichtbar.
     const box = $("serverMessage");
+    serverSaveNotice = false;
     if (!text) {
       box.className = "ed-issue ed-msg";
       box.textContent = "";
+      serverMessageKind = "";
       return;
     }
     box.className = `ed-issue ed-msg ed-issue--${level}`;
-    box.textContent = text;
+    if (details) {
+      box.innerHTML =
+        `<span class="ed-msg-text">${esc(text)}</span>` +
+        `<details class="ed-tech"><summary>Technische Details für Administrator:innen</summary>` +
+        `<p>${esc(details)}</p></details>`;
+    } else {
+      box.textContent = text;
+    }
+    serverMessageKind = level;
   }
 
   function showOnly(id) {
@@ -1413,15 +2004,20 @@
     if (!server.configured) {
       showOnly(null);
       hint.innerHTML =
-        "Die Zugangsdatei <code>custom_editor.php</code> ist beschädigt. Per FTP löschen, " +
-        "diese Seite neu laden (dann ist die Installation wieder manuell) und unter " +
-        "„Auf Web-Verwaltung umstellen“ eine neue erzeugen.";
+        "Die Zugangsdatei dieser Installation ist beschädigt. Zum Reparieren muss sie über " +
+        "den Serverzugang entfernt und neu erzeugt werden." +
+        `<details class="ed-tech"><summary>Technische Details für Administrator:innen</summary>` +
+        `<p><code>custom_editor.php</code> per FTP löschen, diese Seite neu laden (dann ist die ` +
+        `Installation wieder manuell) und unter „Auf Web-Verwaltung umstellen“ eine neue Datei ` +
+        `erzeugen und in denselben Ordner wie <code>index.html</code> legen.</p></details>`;
       return;
     }
 
     if (!server.authenticated) {
       showOnly("loginForm");
-      hint.textContent = "Mit dem Passwort dieser Installation anmelden.";
+      hint.textContent =
+        "Mit dem Passwort dieser Installation anmelden. Web-verwaltet bedeutet: Änderungen " +
+        "werden direkt auf dem Server gespeichert – mit Sicherungen.";
       return;
     }
 
@@ -1458,21 +2054,115 @@
     }
     form.classList.remove("hidden");
     hint.innerHTML =
-      "Danach wird die Konfiguration hier im Editor bearbeitet und direkt auf dem Server " +
-      "gespeichert, mit Sicherungen. Passwort festlegen, die erzeugte Datei " +
-      "<code>custom_editor.php</code> per FTP in denselben Ordner wie <code>index.html</code> " +
-      "legen und die Seite neu laden. Der Umweg über FTP stellt sicher, dass nur umstellen " +
-      "kann, wer Zugriff auf den Server hat. Zurück zur Datei: <code>custom_editor.php</code> " +
-      "löschen oder umbenennen.";
+      `<ol class="ed-steps">` +
+      `<li><strong>Passwort festlegen</strong> – mindestens 16 Zeichen; die Felder unten zeigen ` +
+      `sofort, ob Länge und Wiederholung passen.</li>` +
+      `<li><strong>Zugangsdatei erzeugen</strong> – der Knopf lädt ` +
+      `<code>custom_editor.php</code> herunter.</li>` +
+      `<li><strong>Per FTP hochladen</strong> – die Datei in denselben Ordner wie ` +
+      `<code>index.html</code> legen und diese Seite neu laden.</li></ol>` +
+      `<p>Erst dann ist die Installation web-verwaltet und speichert direkt auf dem Server, ` +
+      `mit Sicherungen. Der Umweg über FTP stellt sicher, dass nur umstellen kann, wer Zugriff ` +
+      `auf den Server hat. Zurück zur Datei: <code>custom_editor.php</code> löschen oder umbenennen.</p>`;
+    updateSetupState();
   }
 
-  async function loadBackups() {
+  function setupState() {
+    const password = $("setupPassword").value;
+    const repeat = $("setupRepeat").value;
+    const chars = [...password].length;
+    const bytes = new TextEncoder().encode(password).length;
+    if (!password && !repeat) {
+      return {
+        valid: false,
+        text: "Mindestens 16 Zeichen, höchstens 72 Byte; beide Eingaben müssen übereinstimmen."
+      };
+    }
+    if (chars < 16) {
+      return {
+        valid: false,
+        passwordInvalid: true,
+        text: `Noch ${16 - chars} ${plural(16 - chars, "Zeichen", "Zeichen")} bis zur Mindestlänge.`
+      };
+    }
+    if (bytes > 72) {
+      return {
+        valid: false,
+        passwordInvalid: true,
+        text: "Das Passwort ist zu lang (höchstens 72 Byte – Umlaute zählen doppelt, Emojis vierfach)."
+      };
+    }
+    if (!repeat) {
+      return { valid: false, repeatInvalid: true, text: "Bitte das Passwort wiederholen." };
+    }
+    if (password !== repeat) {
+      return {
+        valid: false,
+        passwordInvalid: true,
+        repeatInvalid: true,
+        text: "Die Passwörter stimmen nicht überein."
+      };
+    }
+    return { valid: true, text: "Passt: Mindestlänge und Wiederholung stimmen überein." };
+  }
+
+  function updateSetupState() {
+    const form = $("setupForm");
+    if (form.classList.contains("hidden")) return;
+    const password = $("setupPassword");
+    const repeat = $("setupRepeat");
+    const rules = $("setupRules");
+    const submit = $("setupSubmit");
+    const state = setupState();
+    rules.textContent = state.text;
+    rules.classList.toggle("ed-note--ok", state.valid);
+    password.removeAttribute("aria-invalid");
+    repeat.removeAttribute("aria-invalid");
+    if (state.passwordInvalid) password.setAttribute("aria-invalid", "true");
+    if (state.repeatInvalid) repeat.setAttribute("aria-invalid", "true");
+    submit.disabled = !state.valid || Boolean(submit.dataset.idleLabel);
+  }
+
+  $("setupPassword").addEventListener("input", updateSetupState);
+  $("setupRepeat").addEventListener("input", updateSetupState);
+  $("setupShow").addEventListener("click", () => {
+    const show = $("setupPassword").type === "password";
+    $("setupPassword").type = show ? "text" : "password";
+    $("setupRepeat").type = show ? "text" : "password";
+    $("setupShow").textContent = show ? "Passwörter ausblenden" : "Passwörter anzeigen";
+  });
+
+  async function loadBackups(trigger) {
+    if (trigger) setBusy(trigger, true, "Lade …");
     const select = $("backupSelect");
+    const message = $("backupMessage");
+    const retry = $("backupRetry");
+    select.disabled = true;
+    $("backupLoad").disabled = true;
+    retry.classList.add("hidden");
+    message.classList.add("hidden");
+    select.innerHTML = `<option value="">Sicherungen werden geladen …</option>`;
+
     let names = [];
+    let error = "";
     try {
       names = (await api("backups")).backups || [];
     } catch (err) {
-      names = [];
+      error =
+        err.status === 401
+          ? "Die Anmeldung ist abgelaufen."
+          : "Sicherungen konnten nicht geladen werden.";
+    }
+
+    if (error) {
+      select.innerHTML = `<option value="">Sicherungen konnten nicht geladen werden</option>`;
+      message.textContent = error;
+      message.classList.remove("hidden");
+      retry.classList.remove("hidden");
+      if (trigger) setBusy(trigger, false);
+      announce(error);
+      if (error.startsWith("Die Anmeldung")) expireSession();
+      return;
     }
 
     // Der Server benennt Sicherungen in UTC; angezeigt wird die Ortszeit.
@@ -1491,6 +2181,7 @@
       : `<option value="">Noch keine Sicherungen</option>`;
     select.disabled = !names.length;
     $("backupLoad").disabled = !names.length;
+    if (trigger) setBusy(trigger, false);
   }
 
   async function checkServer() {
@@ -1526,10 +2217,13 @@
     server.authenticated = false;
     server.token = "";
     renderServer();
+    updateButtons();
     serverMessage(
       "warn",
       "Die Anmeldung ist abgelaufen. Bitte neu anmelden – die Änderungen bleiben im Editor."
     );
+    announce("Die Anmeldung ist abgelaufen. Bitte neu anmelden.");
+    focusAfterRender(["#loginPassword"]);
   }
 
   function toBase64(bytes) {
@@ -1578,13 +2272,16 @@
       force = true;
     }
 
+    const focusToken = focusTokenFor(document.activeElement);
     saving = true;
     updateButtons();
-    serverMessage("warn", "Speichere …");
+    $("serverPanel").setAttribute("aria-busy", "true");
+    serverMessage("info", "Speichere …");
 
     const sent = [];
     const removedParts = new Set();
     const warnings = new Set();
+    const adminDetails = [];
     try {
       // Logos einzeln: So bleibt jede Anfrage unter dem PHP-Limit des Servers.
       for (const [path, file] of attachedLogos()) {
@@ -1604,14 +2301,37 @@
       showDirty();
       renderAll();
 
-      const parts = [body.unchanged ? "Keine Änderung – nichts zu speichern." : "Gespeichert."];
-      if (sent.length) parts.push(`${sent.length} Logo${sent.length === 1 ? "" : "s"} hochgeladen.`);
+      const time = new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+      const parts = [
+        body.unchanged ? "Keine Änderung – nichts zu speichern." : `Gespeichert um ${time}.`
+      ];
+      if (sent.length) {
+        parts.push(`${sent.length} ${plural(sent.length, "Logo", "Logos")} hochgeladen.`);
+      }
       if (body.backup) parts.push("Die vorige Fassung liegt als Sicherung bereit.");
       if (removedParts.size) {
         parts.push(`Aus SVG-Logos entfernt (nicht nötig für die Anzeige): ${[...removedParts].join(", ")}.`);
       }
-      for (const warning of warnings) parts.push(warning);
-      serverMessage(removedParts.size || warnings.size ? "warn" : "ok", parts.join(" "));
+      for (const warning of warnings) {
+        if (plainView() && /\.htaccess|custom_images|custom_data\.yaml/i.test(warning)) {
+          if (/\.htaccess/i.test(warning)) {
+            parts.push(
+              "Die Schutzdatei für Logo-Dateien ließ sich nicht anlegen; Logos werden ohne zusätzliche Schutzregeln ausgeliefert."
+            );
+          } else {
+            parts.push("Hinweis des Servers zum Speicherort der Dateien.");
+          }
+          adminDetails.push(warning);
+        } else {
+          parts.push(warning);
+        }
+      }
+      serverMessage(
+        removedParts.size || warnings.size ? "warn" : "ok",
+        parts.join(" "),
+        adminDetails.join("\n")
+      );
+      serverSaveNotice = true;
       loadBackups();
       loadServerLogos();
       if (sent.length) checkServedLogo(sent[0]);
@@ -1622,6 +2342,7 @@
       } else if (err.status === 403 && err.body && err.body.reason === "token" && !retried) {
         // In einem anderen Fenster neu angemeldet: neues Token holen, einmal wiederholen.
         saving = false;
+        updateButtons();
         await checkServer();
         if (server.authenticated) {
           await saveToServer(force, true);
@@ -1633,26 +2354,34 @@
         const overwrite = window.confirm(
           "Jemand hat die Konfiguration auf dem Server inzwischen geändert. Trotzdem mit " +
             "dieser Fassung überschreiben? Die andere Fassung bleibt als Sicherung erhalten.\n\n" +
-            "Abbrechen: nichts speichern. Tipp: Erst „Als YAML exportieren“, um die eigenen " +
-            "Änderungen zu behalten, dann „Neu vom Server laden“."
+            "Abbrechen: nichts speichern. Tipp: Erst „Als YAML exportieren (Sicherungskopie)“, " +
+            "um die eigenen Änderungen zu behalten, dann „Neu vom Server laden“."
         );
         if (overwrite) {
           saving = false;
+          updateButtons();
           await saveToServer(true, retried);
           return;
         }
         serverMessage(
           "error",
-          "Nicht gespeichert. Die eigenen Änderungen sind noch im Editor – erst herunterladen, " +
-            "dann „Vom Server laden“."
+          "Nicht gespeichert. Die eigenen Änderungen sind noch im Editor – erst „Als YAML " +
+            "exportieren (Sicherungskopie)“ herunterladen, dann „Neu vom Server laden“."
         );
       } else {
-        const done = sent.length ? ` (${sent.length} Logo(s) sind schon hochgeladen.)` : "";
-        serverMessage("error", `Nicht gespeichert: ${err.message}${done}`);
+        const done = sent.length
+          ? `(${sent.length} ${plural(sent.length, "Logo ist", "Logos sind")} schon hochgeladen.)`
+          : "";
+        const presented = presentServerError(err.message, done);
+        serverMessage("error", `Nicht gespeichert: ${presented.text}`, presented.details);
       }
     } finally {
       saving = false;
       updateButtons();
+      $("serverPanel").setAttribute("aria-busy", "false");
+      if (focusToken === "#serverSave" || focusToken === "#actionPrimary") {
+        focusAfterRender([focusToken]);
+      }
     }
   }
 
@@ -1664,8 +2393,8 @@
       if (res.status >= 500) {
         serverMessage(
           "error",
-          "Der Webserver liefert die Logos nicht aus (Fehler " + res.status + "). Vermutlich " +
-            "erlaubt er die Datei custom_images/.htaccess nicht – bitte per FTP löschen."
+          `Der Webserver liefert die Logos nicht aus (Fehler ${res.status}). Bitte die Serverkonfiguration prüfen.`,
+          `Fehler ${res.status}: Vermutlich erlaubt der Webserver die Datei custom_images/.htaccess nicht – bitte per FTP löschen.`
         );
       }
     } catch (err) {
@@ -1675,23 +2404,18 @@
 
   $("setupForm").addEventListener("submit", async (event) => {
     event.preventDefault();
+    const submit = $("setupSubmit");
+    if (submit.dataset.idleLabel) return;
+    const state = setupState();
+    if (!state.valid) {
+      setupMessage("error", state.text);
+      updateSetupState();
+      (state.passwordInvalid || !state.repeatInvalid ? $("setupPassword") : $("setupRepeat")).focus();
+      return;
+    }
     const password = $("setupPassword").value;
-    if (password !== $("setupRepeat").value) {
-      setupMessage("error", "Die beiden Passwörter stimmen nicht überein.");
-      return;
-    }
-    // Wie der Server: mindestens 16 Zeichen, höchstens 72 Byte (bcrypt).
-    if ([...password].length < 16) {
-      setupMessage("error", "Das Passwort braucht mindestens 16 Zeichen.");
-      return;
-    }
-    if (new TextEncoder().encode(password).length > 72) {
-      setupMessage(
-        "error",
-        "Das Passwort ist zu lang (höchstens 72 Byte – Umlaute zählen doppelt, Emojis vierfach)."
-      );
-      return;
-    }
+    setupMessage("", "");
+    setBusy(submit, true, "Erzeuge Datei …");
     try {
       const body = await api("hash", { password });
       download(new Blob([body.file], { type: "application/x-php" }), "custom_editor.php");
@@ -1699,17 +2423,26 @@
       $("setupRepeat").value = "";
       setupMessage(
         "ok",
-        "custom_editor.php wurde heruntergeladen. Per FTP in denselben Ordner wie index.html " +
-          "legen und diese Seite neu laden."
+        "Zugangsdatei custom_editor.php wurde heruntergeladen. Per FTP in denselben Ordner wie " +
+          "index.html legen und diese Seite neu laden."
       );
+      announce("Zugangsdatei heruntergeladen");
     } catch (err) {
       setupMessage("error", err.message);
+    } finally {
+      setBusy(submit, false);
+      updateSetupState();
     }
   });
 
   $("loginForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     const field = $("loginPassword");
+    const submit = $("loginSubmit");
+    if (submit.dataset.idleLabel) return;
+    setBusy(submit, true, "Melde an …");
+    field.removeAttribute("aria-invalid");
+    field.removeAttribute("aria-describedby");
     try {
       const body = await api("login", { password: field.value });
       field.value = "";
@@ -1717,53 +2450,110 @@
       server.token = body.token;
       serverMessage("", "");
       await checkServer();
+      announce("Angemeldet");
+      focusAfterRender(["#serverSave"]);
     } catch (err) {
+      field.setAttribute("aria-invalid", "true");
+      field.setAttribute("aria-describedby", "serverMessage");
       serverMessage("error", err.message);
+      announce("Anmeldung fehlgeschlagen");
       field.select();
+      field.focus();
+    } finally {
+      setBusy(submit, false);
     }
   });
 
   $("logoutButton").addEventListener("click", async () => {
+    const button = $("logoutButton");
+    if (button.dataset.idleLabel) return;
+    setBusy(button, true, "Melde ab …");
     try {
       await api("logout");
     } catch (err) {
       /* abgelaufen ist auch abgemeldet */
+    } finally {
+      setBusy(button, false);
     }
     server.authenticated = false;
     server.token = "";
     serverMessage("", "");
     renderServer();
+    updateButtons();
     loadServerLogos(); // leert die Liste
+    announce("Abgemeldet");
+    focusAfterRender(["#loginPassword"]);
   });
 
   $("serverSave").addEventListener("click", () => saveToServer(false));
 
+  $("actionPrimary").addEventListener("click", () => {
+    if ($("actionPrimary").dataset.idleLabel) return;
+    if (mode === "web") saveToServer(false);
+    else if (attachedLogos().length) $("downloadZip").click();
+    else $("downloadYaml").click();
+  });
+
+  $("actionIssues").addEventListener("click", () => {
+    $("hIssues").setAttribute("tabindex", "-1");
+    $("hIssues").focus();
+    $("hIssues").scrollIntoView({ block: "start" });
+  });
+
+  $("backupRetry").addEventListener("click", () => loadBackups($("backupRetry")));
+
   $("backupLoad").addEventListener("click", async () => {
+    const button = $("backupLoad");
+    if (button.dataset.idleLabel) return;
     const name = $("backupSelect").value;
     if (!name || !confirmDiscard()) return;
+    const token = focusTokenFor(document.activeElement);
+    setBusy(button, true, "Lade Sicherung …");
     try {
       const body = await api("load", { backup: name });
       if (loadText(body.yaml, name)) {
         dirty = true; // noch nicht wiederhergestellt
+        showDirty();
+        updateButtons();
         serverMessage(
           "ok",
-          "Sicherung in den Editor geladen. Zum Wiederherstellen „Auf dem Server speichern“."
+          "Sicherung in den Editor geladen. Noch nicht gespeichert – mit „Speichern“ übernehmen."
         );
+        announce("Sicherung in den Editor geladen. Noch nicht gespeichert.");
       }
     } catch (err) {
       if (err.status === 401) expireSession();
-      else serverMessage("error", err.message);
+      else {
+        const presented = presentServerError(err.message);
+        serverMessage("error", presented.text, presented.details);
+      }
+    } finally {
+      setBusy(button, false);
+      updateButtons();
+      focusAfterRender([token || "#backupLoad"]);
     }
   });
 
   /* ----------------------------------------------------------------- Start */
 
+  const remote = location.protocol === "http:" || location.protocol === "https:";
+  initialLoading = remote;
+  if (!remote) document.body.classList.remove("ed-loading");
+
+  placeServerPanel();
   applyMode();
   renderSetup();
   renderAll();
 
-  // Auf einer ausgelieferten Instanz direkt die Konfiguration vom Server laden.
-  if (location.protocol === "http:" || location.protocol === "https:") {
-    checkServer().finally(loadFromServer);
+  // Auf einer ausgelieferten Instanz erst Status klären, dann die Konfiguration
+  // laden – bis dahin zeigt die Seite einen Ladezustand statt eines leeren Modells.
+  if (remote) {
+    checkServer()
+      .finally(async () => {
+        await loadFromServer();
+        initialLoading = false;
+        document.body.classList.remove("ed-loading");
+        renderAll();
+      });
   }
 })();

@@ -62,6 +62,35 @@ function fillFooterLinks(meta) {
   if (sep) sep.classList.toggle("hidden", !(ds && im));
 
   footer.classList.remove("hidden");
+  markNewTabLinks();
+}
+
+function markNewTabLinks() {
+  const footer = document.getElementById("infoFooter");
+  if (!footer) return;
+  for (const link of footer.querySelectorAll('a[target="_blank"]')) {
+    if (link.querySelector(".sr-only")) continue;
+    const suffix = document.createElement("span");
+    suffix.className = "sr-only";
+    suffix.textContent = " (öffnet in neuem Tab)";
+    link.appendChild(suffix);
+  }
+}
+
+function announceFooter(text) {
+  let status = document.getElementById("footerStatus");
+  if (!status) {
+    status = document.createElement("p");
+    status.id = "footerStatus";
+    status.className = "sr-only";
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+    document.body.appendChild(status);
+  }
+  status.textContent = "";
+  setTimeout(() => {
+    status.textContent = text;
+  }, 50);
 }
 
 // Installierte Version anzeigen (immer sichtbar, unabhängig von der Konfiguration).
@@ -105,11 +134,15 @@ function setUpUpdateCheck() {
 
   const showHint = (update) => {
     pending = update;
-    link.textContent = `Version ${update.version} ist verfügbar`;
+    const suffix = document.createElement("span");
+    suffix.className = "sr-only";
+    suffix.textContent = " (öffnet in neuem Tab)";
+    link.replaceChildren(document.createTextNode(`Version ${update.version} ist verfügbar`), suffix);
     link.href = safeLink(update.url) || "#";
     if (versionLabel) versionLabel.textContent = update.version;
     hint.classList.remove("hidden");
     dot.classList.remove("hidden");
+    announceFooter(`Version ${update.version} ist verfügbar`);
   };
 
   toggle.checked = UpdateCheck.isEnabled();
@@ -128,6 +161,7 @@ function setUpUpdateCheck() {
   dismiss.addEventListener("click", () => {
     if (pending) UpdateCheck.dismiss(pending.version);
     hideHint();
+    if (toggle) toggle.focus();
   });
 
   UpdateCheck.check(APP_VERSION)
@@ -144,6 +178,12 @@ setUpUpdateCheck();
 // die Links hier; die Info-Seite ruft fillFooterLinks nach ihrem Laden auf.
 if (document.getElementById("infoFooter")?.dataset.loadLinks === "true") {
   fetchConfigText()
-    .then((text) => fillFooterLinks(jsyaml.load(text)?.meta || {}))
-    .catch(() => fillFooterLinks({}));
+    .then((text) => {
+      fillFooterLinks(jsyaml.load(text)?.meta || {});
+      markNewTabLinks();
+    })
+    .catch(() => {
+      fillFooterLinks({});
+      markNewTabLinks();
+    });
 }
