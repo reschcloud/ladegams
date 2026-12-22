@@ -417,6 +417,9 @@ function atomic_write(string $target, string $bytes): void
 // Ziel des Links veraltete unbemerkt.
 function data_writable(): bool
 {
+    // Thread-sichere PHP-Builds merken sich aufgelöste Pfade über Anfragen hinweg:
+    // Nach dem Ersetzen eines Links gälte die neue Datei sonst als nicht beschreibbar.
+    clearstatcache(true, DATA_FILE);
     return is_writable(__DIR__) && !is_link(DATA_FILE)
         && (!is_file(DATA_FILE) || is_writable(DATA_FILE));
 }
