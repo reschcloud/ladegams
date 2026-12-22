@@ -28,12 +28,12 @@ jobs:
         php: ["8.1", "8"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The cgi image has the CLI, the extension dom and php-cgi. php-cgi is needed to
+      # The cli image also has the extension dom and php-cgi. php-cgi is needed to
       # test the behavior under HTTPS; REQUIRE_CGI makes a missing one a failure.
       - name: php scripts/check-php.php
         run: >
           docker run --rm --user "$(id -u):$(id -g)" -e REQUIRE_CGI=1
-          -v "$PWD:/repo:ro" -w /repo php:${{ matrix.php }}-cgi
+          -v "$PWD:/repo:ro" -w /repo php:${{ matrix.php }}-cli
           php scripts/check-php.php
 
   licensing:

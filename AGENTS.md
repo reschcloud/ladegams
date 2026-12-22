@@ -179,7 +179,7 @@ the SVG rebuild, saving, backups, conflict, logout, lockout and a broken access 
 `php-cgi` also the behavior under HTTPS (`REQUIRE_CGI=1` turns a missing one into a failure; about
 20 s, because failed logins are slowed down). The SVG part needs the PHP extension `dom` (Fedora:
 `php-xml`); without it the test says so and checks only the refusal. CI runs
-the PHP test with the oldest supported and the current version in the official `php:*-cgi`
+the PHP test with the oldest supported and the current version in the official `php:*-cli`
 images, together with `check.js`, `reuse lint`, `shellcheck` and a gitleaks scan.
 
 Smoke test in a browser: serve a scratch copy of `app/`, check both recommendation cards and
