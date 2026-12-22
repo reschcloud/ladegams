@@ -4,9 +4,11 @@ Offene Punkte und Ideen. Erledigtes wird entfernt (die Release-Notes halten es f
 
 ## Nächstes
 
-- [ ] **`custom_data.yaml` ohne Handarbeit prüfen** – die Validierung im Editor deckt
-  Pflichtfelder, doppelte IDs und Logo-Pfade ab; ein Abgleich gegen die echte
-  Dateisystem-Prüfung (`scripts/check.js`) passiert nur lokal vor dem Release.
+- [ ] **`editor.js` schrittweise aufteilen** – die Datei hat über 2.000 Zeilen in einer
+  Funktion. Kandidaten: Server-Anbindung, Logo-Dialog, Vorschau. Jeweils einzeln und mit
+  einem Browser-Durchlauf, nicht zusammen mit anderen Änderungen.
+- [ ] **Browser-Tests in der CI** – der Editor und die Seiten werden bisher nur von Hand im
+  Browser geprüft; `scripts/check.js` deckt die Logik ohne Oberfläche ab.
 
 ## Angleichung an den reschcloud-Standard
 

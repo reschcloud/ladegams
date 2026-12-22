@@ -29,12 +29,13 @@
   let logoErrors = new Map(); // "kind:index" → Meldung am Logo-Eintrag
   let loadError = "";
   let initialLoading = document.body.classList.contains("ed-loading");
-  let serverMessageKind = "";
   let manualMessageKind = "";
   let serverSaveNotice = false;
   let previewUrls = [];
   let previewIndex = 0;
   let dirty = false; // ungespeicherte Änderungen
+  let changes = 0; // zählt jede Änderung; so fällt auf, was während des Speicherns dazukam
+  let loadFailed = false; // das Laden vom Server ist gescheitert: "Erneut laden" anbieten
   let saving = false; // Speichern auf dem Server läuft
   const usedCardKeys = new Set(); // einmal vergebene Kartenschlüssel dieser Sitzung
 
@@ -162,84 +163,10 @@
     }
   }
 
-  // Genau ein Punkt vor der Endung: editor-api.php lehnt "logo.php.png" ab,
-  // weil manche Server solche Namen als PHP ausführen würden.
-  function sanitizeFileName(name) {
-    const dot = name.lastIndexOf(".");
-    const base = dot > 0 ? name.slice(0, dot) : name;
-    const ext = dot > 0 ? name.slice(dot).toLowerCase() : "";
-    const clean = base
-      .replace(/ä/g, "ae")
-      .replace(/ö/g, "oe")
-      .replace(/ü/g, "ue")
-      .replace(/Ä/g, "Ae")
-      .replace(/Ö/g, "Oe")
-      .replace(/Ü/g, "Ue")
-      .replace(/ß/g, "ss")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^A-Za-z0-9_-]+/g, "-")
-      .replace(/-+/g, "-")
-      .replace(/^[-_]+|[-_]+$/g, "")
-      .slice(0, 80);
-    return (clean || "logo") + ext;
-  }
-
-  // Tatsächlicher Bildtyp nach den ersten Bytes – die Endung lügt manchmal
-  // (PNG, das .jpg heißt). Der Server prüft dasselbe und lehnt sonst ab.
-  function detectImageType(bytes) {
-    const starts = (...values) => values.every((value, index) => bytes[index] === value);
-    if (starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return ".png";
-    if (starts(0xff, 0xd8, 0xff)) return ".jpg";
-    if (
-      starts(0x52, 0x49, 0x46, 0x46) &&
-      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
-    ) {
-      return ".webp";
-    }
-    const head = new TextDecoder().decode(bytes.subarray(0, 4096));
-    if (/<svg[\s>]/i.test(head)) return ".svg";
-    return null;
-  }
-
   // Angehängte Logos, auf die das Modell noch verweist (verwaiste fallen weg).
   function attachedLogos() {
-    const paths = referencedPaths();
+    const paths = L.logoReferences(model);
     return [...logoFiles].filter(([path]) => paths.has(path));
-  }
-
-  // Pfade, auf die das Modell gerade verweist.
-  function referencedPaths() {
-    const paths = new Set();
-    for (const card of model.cards) if (card.logo) paths.add(card.logo);
-    for (const op of model.operators) if (op.logo) paths.add(op.logo);
-    return paths;
-  }
-
-  // Ein neues Logo bekommt einen Namen, den weder ein anderer Anhang noch ein
-  // anderer Eintrag benutzt – sonst zeigten zwei Karten dasselbe Bild.
-  function uniqueLogoPath(name, entry) {
-    const taken = new Set(logoFiles.keys());
-    for (const card of model.cards) if (card !== entry && card.logo) taken.add(card.logo);
-    for (const op of model.operators) if (op !== entry && op.logo) taken.add(op.logo);
-
-    const dot = name.lastIndexOf(".");
-    const base = name.slice(0, dot);
-    const ext = name.slice(dot);
-    let path = `${L.CARD_LOGO_DIR}${name}`;
-    for (let n = 2; taken.has(path); n++) {
-      path = `${L.CARD_LOGO_DIR}${base.slice(0, 76)}-${n}${ext}`;
-    }
-    return path;
-  }
-
-  // Angehängter Logo-Pfad an allen Stellen umbenennen (nach Namenskonflikt auf dem Server).
-  function renameAttachment(from, to) {
-    const file = logoFiles.get(from);
-    logoFiles.delete(from);
-    logoFiles.set(to, file);
-    for (const card of model.cards) if (card.logo === from) card.logo = to;
-    for (const op of model.operators) if (op.logo === from) op.logo = to;
   }
 
   // Logos zur Auswahl: jeder Pfad einmal, in der Reihenfolge der Konfiguration,
@@ -400,6 +327,7 @@
 
   function markDirty() {
     dirty = true;
+    changes += 1;
     if (serverSaveNotice) serverMessage("", "");
     if (manualMessageKind === "ok" || manualMessageKind === "info") manualMessage("", "");
     showDirty();
@@ -410,7 +338,9 @@
     const action =
       mode === "web"
         ? "zuerst „Speichern“ oder „Als YAML exportieren (Sicherungskopie)“"
-        : "zuerst „ZIP mit Logos …“ oder „Nur YAML“ herunterladen";
+        : mode === "manual"
+          ? "zuerst „ZIP mit Logos …“ oder „Nur YAML“ herunterladen"
+          : "zuerst „Als YAML exportieren (Sicherungskopie)“";
     return window.confirm(`Es gibt ungespeicherte Änderungen. Verwerfen? (Abbrechen: ${action}.)`);
   }
 
@@ -460,7 +390,7 @@
     const entryName = entryDisplayName(kind, index);
     const note = file
       ? web
-        ? `Neu: ${esc(file.name)} – wird beim Speichern hochgeladen`
+        ? "Neues Logo – wird beim Speichern hochgeladen"
         : `Angehängt: ${esc(file.name)}`
       : status === "ok"
         ? web ? "" : "Auf dem Server vorhanden"
@@ -727,10 +657,10 @@
       ? `<img class="logo" src="${esc(logoSrc(card.logo))}" alt="${esc(card.name || "Logo")}">`
       : `<div class="logo" aria-hidden="true"></div>`;
 
-    const price = slot.price
+    const price = slot.price.trim()
       ? `<div class="price-pill">${esc(slot.price)}</div>`
       : "";
-    const info = slot.info ? `<div class="card-info">${esc(slot.info)}</div>` : "";
+    const info = slot.info.trim() ? `<div class="card-info">${esc(slot.info)}</div>` : "";
 
     return `
       <div class="row">
@@ -851,6 +781,8 @@
       applyFieldErrors([]);
       return;
     }
+
+    $("loadRetry").classList.toggle("hidden", !loadFailed);
 
     const issues = checkModel();
     const errors = issues.filter((issue) => issue.level === "error").length + (loadError ? 1 : 0);
@@ -1051,7 +983,7 @@
 
     const canPrimary = serverMode
       ? server.https && server.configured && server.authenticated
-      : true;
+      : mode === "manual";
     const actionPrimary = $("actionPrimary");
     actionPrimary.classList.toggle("hidden", !canPrimary);
     if (serverMode) {
@@ -1116,6 +1048,7 @@
 
   function loadText(text, name) {
     loadError = "";
+    loadFailed = false;
     try {
       const data = jsyaml.load(text);
       if (!data || typeof data !== "object" || Array.isArray(data)) {
@@ -1273,7 +1206,7 @@
       reader.onload = () => {
         let bytes = new Uint8Array(reader.result);
         let removed = [];
-        const type = detectImageType(bytes);
+        const type = L.detectImageType(bytes);
         if (!type) {
           setLogoError(`Logo „${file.name}“: nur PNG, JPG, WebP oder SVG sind möglich.`);
           return;
@@ -1295,14 +1228,10 @@
           removed = cleaned.removed;
         }
         // Endung nach dem tatsächlichen Inhalt (ein PNG namens .jpg wird .png).
-        let name = sanitizeFileName(file.name);
-        const dot = name.lastIndexOf(".");
-        const ext = dot > 0 ? name.slice(dot).toLowerCase() : "";
-        const sameType = ext === type || (type === ".jpg" && ext === ".jpeg");
-        if (!sameType) name = `${dot > 0 ? name.slice(0, dot) : name}${type}`;
+        const name = L.logoFileName(file.name, type);
 
         logoErrors.delete(errorKey);
-        const path = uniqueLogoPath(name, entry);
+        const path = L.uniqueLogoPath(model, logoFiles.keys(), name, entry);
         logoFiles.set(path, { name: file.name, bytes, removed, type: type === ".svg" ? "image/svg+xml" : "" });
         logoStatus.delete(path);
         entry.logo = path;
@@ -1312,7 +1241,7 @@
           `[data-action="logo-pick"][data-kind="${kind}"][data-index="${index}"]`,
           `[data-action="logo-choose"][data-kind="${kind}"][data-index="${index}"]`
         ]);
-        announce(`Logo „${file.name}“ angehängt`);
+        announce(plainView() ? "Logo angehängt" : `Logo „${file.name}“ angehängt`);
       };
       reader.onerror = () => setLogoError(`Logo „${file.name}“ konnte nicht gelesen werden.`);
       reader.readAsArrayBuffer(file);
@@ -1426,7 +1355,7 @@
       entry.logo = "";
       logoErrors.delete(`${kind}:${index}`);
       // Teilt ein anderer Eintrag den Anhang, bleibt er für diesen erhalten.
-      if (!referencedPaths().has(path)) logoFiles.delete(path);
+      if (!L.logoReferences(model).has(path)) logoFiles.delete(path);
       focus = [
         `[data-action="logo-choose"][data-kind="${kind}"][data-index="${index}"]`,
         `[data-action="logo-pick"][data-kind="${kind}"][data-index="${index}"]`
@@ -1536,34 +1465,45 @@
     event.target.value = "";
   });
 
+  // Anzeigename der geladenen Fassung; Dateinamen nur im manuellen Modus.
+  function loadedLabel(example) {
+    if (example) {
+      return plainView()
+        ? "Beispielkonfiguration (noch nichts Eigenes gespeichert)"
+        : "Beispielkonfiguration (noch keine eigene custom_data.yaml)";
+    }
+    return plainView() ? "Konfiguration vom Server" : "custom_data.yaml (vom Server)";
+  }
+
   async function loadFromServer(button) {
     if (button) setBusy(button, true, "Lädt …");
     loadError = "";
+    loadFailed = false;
     try {
       // Über den Endpunkt kommt die Version mit, gegen die später gespeichert wird.
       if (mode === "web") {
         const body = await api("load");
-        const label = body.example
-          ? "Beispielkonfiguration (noch keine eigene custom_data.yaml)"
-          : "custom_data.yaml (vom Server)";
-        if (loadText(body.yaml, label)) serverVersion = body.version;
+        if (loadText(body.yaml, loadedLabel(body.example))) serverVersion = body.version;
         serverMessage("", "");
         return;
       }
-      // Ohne PHP: eigene Datei, sonst das Beispiel.
-      let res = await fetch("./custom_data.yaml", { cache: "no-store" });
-      let label = "custom_data.yaml (vom Server)";
-      // Fehlt die Datei (404 oder die Startseite als HTML), das Beispiel laden.
-      if (res.status === 404 || (res.ok && /text\/html/i.test(res.headers.get("Content-Type") || ""))) {
-        res = await fetch("./custom_data.example.yaml", { cache: "no-store" });
-        label = "Beispielkonfiguration (noch keine eigene custom_data.yaml)";
+      // Ohne Endpunkt: eigene Datei, sonst das Beispiel (config.js).
+      const { text, example } = await fetchConfig();
+      if (loadText(text, loadedLabel(example))) {
+        serverVersion = null;
+        manualMessage("", "");
       }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      if (loadText(await res.text(), label)) manualMessage("", "");
     } catch (err) {
-      loadError =
-        "Die Datei konnte nicht vom Server geladen werden. Wenn die Seite lokal per " +
-        "file:// geöffnet ist, bitte die Datei über „Datei öffnen“ auswählen.";
+      loadFailed = true;
+      if (mode === "manual") {
+        loadError =
+          `Die Konfiguration konnte nicht vom Server geladen werden (${err.message}). Wenn die ` +
+          "Seite lokal per file:// geöffnet ist, bitte die Datei über „Datei öffnen“ auswählen.";
+      } else {
+        loadError =
+          "Die Konfiguration konnte nicht vom Server geladen werden. Bitte die Verbindung " +
+          "prüfen und erneut laden.";
+      }
       renderIssues();
       announce(loadError);
     } finally {
@@ -1572,11 +1512,22 @@
     }
   }
 
+  // "Erneut laden" in der Prüfung: erst die Betriebsart klären, falls sie offen ist.
+  $("loadRetry").addEventListener("click", async () => {
+    const button = $("loadRetry");
+    if (saving || button.dataset.idleLabel || !confirmDiscard()) return;
+    setBusy(button, true, "Lädt …");
+    if (mode === "unknown") await checkServer();
+    setBusy(button, false);
+    await loadFromServer(button);
+    renderIssues();
+  });
+
   // Manuell in der Datei-Leiste, web-verwaltet in der Karte "Auf dem Server speichern"
   ["exampleButton", "serverReload"].forEach((id) => {
     const button = $(id);
     button.addEventListener("click", () => {
-      if (confirmDiscard()) loadFromServer(button);
+      if (!saving && confirmDiscard()) loadFromServer(button);
     });
   });
 
@@ -1604,6 +1555,7 @@
     logoErrors.clear();
     previewIndex = 0;
     loadError = "";
+    loadFailed = false;
     manualMessage("", "");
     serverMessage("", "");
     $("fileInfo").textContent = "neue Konfiguration";
@@ -1675,17 +1627,17 @@
     return yaml;
   }
 
-  // Web-Modus: Kopie der aktuellen Fassung im Editor, nur als Sicherung.
+  // Kopie der aktuellen Fassung im Editor, nur als Sicherung – auch ohne Anmeldung,
+  // damit Änderungen nie in einer Sackgasse landen.
   $("exportYaml").addEventListener("click", () => {
     const yaml = exportYaml();
     if (yaml === null) return;
     const stamp = new Date().toISOString().slice(0, 10);
     download(new Blob([yaml], { type: "text/yaml;charset=utf-8" }), `custom_data-${stamp}.yaml`);
-    serverMessage(
-      "ok",
-      "Sicherungskopie als YAML heruntergeladen. Der Speicherstand im Editor bleibt unverändert."
-    );
-    announce("Sicherungskopie als YAML heruntergeladen");
+    const logos = attachedLogos().length;
+    $("exportMessage").textContent =
+      "Sicherungskopie heruntergeladen. Auf dem Server ändert sich dadurch nichts." +
+      (logos ? " Neue, noch nicht gespeicherte Logos sind nicht enthalten." : "");
   });
 
   $("downloadYaml").addEventListener("click", () => {
@@ -1769,7 +1721,6 @@
   const server = {
     available: false,
     configured: false,
-    configInvalid: false,
     https: false,
     authenticated: false,
     writable: true,
@@ -1782,21 +1733,34 @@
    * gepflegt – öffnen, bearbeiten, herunterladen. "web": der Editor speichert auf
    * dem Server. Web-verwaltet ist eine Installation genau dann, wenn dort eine
    * Zugangsdatei custom_editor.php liegt; umschalten geht also nur per FTP.
+   * "unknown": Der Server hat die Frage danach nicht beantwortet (Störung). Dann
+   * weder Downloads noch Speichern anbieten, sondern den Fehler zeigen (ADR 0012).
    */
   let mode = "manual";
 
+  const MODE_NAMES = {
+    manual: "Manuell (YAML)",
+    web: "Web-verwaltet",
+    unknown: "Server antwortet nicht"
+  };
+  const MODE_SUMMARIES = {
+    manual:
+      "Manuell (YAML): Konfiguration bearbeiten, als Datei herunterladen und per FTP auf den Server hochladen.",
+    web:
+      "Web-verwaltet: Nach der Anmeldung wird die Konfiguration direkt auf dem Server gespeichert – mit Sicherungen.",
+    unknown: "Die Betriebsart dieser Installation ließ sich nicht feststellen."
+  };
+
   function applyMode() {
     document.querySelectorAll("[data-mode]").forEach((element) => {
-      element.classList.toggle("hidden", element.getAttribute("data-mode") !== mode);
+      const modes = element.getAttribute("data-mode").split(" ");
+      element.classList.toggle("hidden", !modes.includes(mode));
     });
     const badge = $("modeBadge");
-    badge.textContent = mode === "web" ? "Web-verwaltet" : "Manuell (YAML)";
+    badge.textContent = MODE_NAMES[mode];
     badge.classList.toggle("ed-mode--web", mode === "web");
     $("modeTip").textContent = MODE_TIPS[mode];
-    $("modeSummary").textContent =
-      mode === "web"
-        ? "Web-verwaltet: Nach der Anmeldung wird die Konfiguration direkt auf dem Server gespeichert – mit Sicherungen."
-        : "Manuell (YAML): Konfiguration bearbeiten, als Datei herunterladen und per FTP auf den Server hochladen.";
+    $("modeSummary").textContent = MODE_SUMMARIES[mode];
     setModeTip(false);
     prepareWebView();
     if (model) renderAll();
@@ -1826,7 +1790,7 @@
   // Web-verwaltet zeigt keine IDs und Dateipfade (plainView): Der Editor vergibt
   // IDs selbst, repariert ungültige und prüft die Logos von sich aus.
   function plainView() {
-    return mode === "web";
+    return mode !== "manual";
   }
 
   function checkModel() {
@@ -1834,11 +1798,8 @@
   }
 
   function prepareWebView() {
-    if (!plainView() || !model) return;
-    if (L.repairOperatorIds(model)) {
-      dirty = true;
-      showDirty();
-    }
+    if (mode !== "web" || !model) return;
+    if (L.repairOperatorIds(model)) markDirty();
     checkLogos();
   }
 
@@ -1850,7 +1811,10 @@
     web:
       "Dieser Editor speichert direkt auf dem Server – nach der Anmeldung mit dem " +
       "Passwort der Installation, mit Sicherungen. IDs und Dateinamen vergibt der " +
-      "Editor selbst. Zurück zu „Manuell“ geht nur über den Server (FTP)."
+      "Editor selbst. Zurück zu „Manuell“ geht nur über den Server (FTP).",
+    unknown:
+      "Der Server hat die Abfrage nicht beantwortet. Bis dahin lässt sich nichts speichern; " +
+      "eine Sicherungskopie der Änderungen ist möglich."
   };
 
   function setModeTip(open) {
@@ -1957,6 +1921,11 @@
           break;
         }
       }
+      // Alles andere mit Datei- oder Ordnernamen nur unter "Technische Details".
+      if (!details && /custom_|\.htaccess|\.php\b|\.ya?ml\b|\.tmp-/i.test(raw)) {
+        text = "Auf dem Server ist ein Fehler aufgetreten. Bitte die Person informieren, die den Server betreut.";
+        details = raw;
+      }
     }
     return { text: text + (done ? ` ${done}` : ""), details };
   }
@@ -1968,7 +1937,6 @@
     if (!text) {
       box.className = "ed-issue ed-msg";
       box.textContent = "";
-      serverMessageKind = "";
       return;
     }
     box.className = `ed-issue ed-msg ed-issue--${level}`;
@@ -1980,7 +1948,6 @@
     } else {
       box.textContent = text;
     }
-    serverMessageKind = level;
   }
 
   function showOnly(id) {
@@ -2184,13 +2151,16 @@
     if (trigger) setBusy(trigger, false);
   }
 
+  // Klärt Betriebsart und Anmeldung. Liefert false, wenn der Server die Frage nicht
+  // beantwortet hat.
+  let modeKnown = false;
   async function checkServer() {
-    if (location.protocol !== "http:" && location.protocol !== "https:") return;
+    if (location.protocol !== "http:" && location.protocol !== "https:") return false;
+    let failure = null;
     try {
       const status = await api("status");
       server.available = true;
       server.configured = status.configured === true;
-      server.configInvalid = status.configInvalid === true;
       server.https = status.https === true;
       server.authenticated = status.authenticated === true;
       server.writable = status.writable !== false;
@@ -2200,18 +2170,63 @@
       }
       server.token = status.token || "";
       mode = status.mode === "web" ? "web" : "manual";
+      modeKnown = true;
     } catch (err) {
-      // Kein PHP, kein Endpunkt oder ein Fehler: Der Editor bleibt beim Download.
-      server.available = false;
-      mode = "manual";
+      if (!err.body && L.endpointMissing(err.status)) {
+        // Kein PHP oder kein Endpunkt: Der Editor bleibt beim Download.
+        server.available = false;
+        mode = "manual";
+        modeKnown = true;
+      } else {
+        // Störung: eine schon bekannte Betriebsart samt Anmeldung behalten.
+        failure = err;
+        if (!modeKnown) mode = "unknown";
+      }
     }
     applyMode();
     renderServer();
     renderSetup();
     updateButtons();
+    if (failure) showServerFailure(failure);
     if (server.authenticated) loadBackups();
     loadServerLogos();
+    return !failure;
   }
+
+  function showServerFailure(err) {
+    const reason = err.body
+      ? presentServerError(err.message)
+      : {
+          text: err.status
+            ? `Der Server meldet einen Fehler (${err.status}).`
+            : "Der Server ist nicht erreichbar.",
+          details: ""
+        };
+    if (mode === "unknown") {
+      $("unknownText").textContent = reason.details || reason.text;
+      announce(reason.text);
+    } else if (mode === "web") {
+      serverMessage("error", reason.text, reason.details);
+    } else {
+      manualMessage("error", reason.text);
+    }
+  }
+
+  $("unknownRetry").addEventListener("click", async () => {
+    const button = $("unknownRetry");
+    if (button.dataset.idleLabel) return;
+    setBusy(button, true, "Prüfe …");
+    const answered = await checkServer();
+    setBusy(button, false);
+    if (!answered) {
+      button.focus();
+      return;
+    }
+    announce(`Betriebsart: ${MODE_NAMES[mode]}`);
+    // Eigene Änderungen nicht verwerfen; beim Speichern fragt der Editor dann nach.
+    if (!dirty) await loadFromServer();
+    focusAfterRender(["#loginPassword", "#serverSave", "#openButton"]);
+  });
 
   function expireSession() {
     server.authenticated = false;
@@ -2237,6 +2252,7 @@
   // Ein Logo hochladen; bei Namenskonflikt auf dem Server mit -2, -3 … erneut.
   async function uploadLogo(path, file, removedParts, warnings) {
     let current = path;
+    const busyPaths = new Set(); // auf dem Server vergebene Namen, die hier schon probiert wurden
     for (let attempt = 0; attempt < 20; attempt++) {
       try {
         const body = await api("logo", {
@@ -2249,15 +2265,18 @@
         return current;
       } catch (err) {
         if (err.status !== 409 || !err.body || err.body.reason !== "exists") throw err;
-        const name = current.split("/").pop();
-        const dot = name.lastIndexOf(".");
-        const base = name.slice(0, dot).replace(/-\d+$/, "").slice(0, 76);
-        const next = `${L.CARD_LOGO_DIR}${base}-${attempt + 2}${name.slice(dot)}`;
-        renameAttachment(current, next);
+        const next = L.nextLogoPath(model, logoFiles.keys(), [...serverLogos, ...busyPaths], current);
+        busyPaths.add(next);
+        L.renameLogo(model, logoFiles, current, next);
         current = next;
       }
     }
     throw new Error(`Für das Logo „${file.name}“ ließ sich kein freier Dateiname finden.`);
+  }
+
+  // Während des Speicherns nichts bearbeiten: Die Eingaben kämen nicht mehr mit.
+  function lockForms(locked) {
+    document.querySelector(".ed-main").inert = locked;
   }
 
   async function saveToServer(force, retried) {
@@ -2274,6 +2293,7 @@
 
     const focusToken = focusTokenFor(document.activeElement);
     saving = true;
+    lockForms(true);
     updateButtons();
     $("serverPanel").setAttribute("aria-busy", "true");
     serverMessage("info", "Speichere …");
@@ -2284,20 +2304,26 @@
     const adminDetails = [];
     try {
       // Logos einzeln: So bleibt jede Anfrage unter dem PHP-Limit des Servers.
-      for (const [path, file] of attachedLogos()) {
+      // Schleife, bis nichts mehr offen ist: Eine gerade noch gelesene Datei kann
+      // während des Hochladens dazukommen.
+      for (let open = attachedLogos(); open.length; open = attachedLogos()) {
+        const [path, file] = open[0];
         const stored = await uploadLogo(path, file, removedParts, warnings);
         sent.push(stored);
         logoFiles.delete(stored);
         logoStatus.set(stored, "ok");
       }
 
+      const savedChanges = changes;
       const yaml = L.toYaml(model);
       const problem = yamlProblem(yaml);
       if (problem) throw new Error(problem);
 
       const body = await api("save", { yaml, base: serverVersion, force: force === true });
       serverVersion = body.version;
-      dirty = false;
+      if (body.warning) warnings.add(body.warning);
+      // Was nach dem Erzeugen der YAML noch geändert wurde, ist nicht gespeichert.
+      dirty = changes !== savedChanges;
       showDirty();
       renderAll();
 
@@ -2308,13 +2334,16 @@
       if (sent.length) {
         parts.push(`${sent.length} ${plural(sent.length, "Logo", "Logos")} hochgeladen.`);
       }
+      if (dirty) parts.push("Seither gibt es weitere, noch nicht gespeicherte Änderungen.");
       if (body.backup) parts.push("Die vorige Fassung liegt als Sicherung bereit.");
       if (removedParts.size) {
         parts.push(`Aus SVG-Logos entfernt (nicht nötig für die Anzeige): ${[...removedParts].join(", ")}.`);
       }
       for (const warning of warnings) {
-        if (plainView() && /\.htaccess|custom_images|custom_data\.yaml/i.test(warning)) {
-          if (/\.htaccess/i.test(warning)) {
+        if (plainView() && /\.htaccess|custom_/i.test(warning)) {
+          if (/custom_backups/i.test(warning)) {
+            parts.push("Die Sicherungen sind möglicherweise über das Web abrufbar.");
+          } else if (/\.htaccess/i.test(warning)) {
             parts.push(
               "Die Schutzdatei für Logo-Dateien ließ sich nicht anlegen; Logos werden ohne zusätzliche Schutzregeln ausgeliefert."
             );
@@ -2377,6 +2406,7 @@
       }
     } finally {
       saving = false;
+      lockForms(false);
       updateButtons();
       $("serverPanel").setAttribute("aria-busy", "false");
       if (focusToken === "#serverSave" || focusToken === "#actionPrimary") {
@@ -2455,7 +2485,8 @@
     } catch (err) {
       field.setAttribute("aria-invalid", "true");
       field.setAttribute("aria-describedby", "serverMessage");
-      serverMessage("error", err.message);
+      const presented = presentServerError(err.message);
+      serverMessage("error", presented.text, presented.details);
       announce("Anmeldung fehlgeschlagen");
       field.select();
       field.focus();
@@ -2466,7 +2497,7 @@
 
   $("logoutButton").addEventListener("click", async () => {
     const button = $("logoutButton");
-    if (button.dataset.idleLabel) return;
+    if (saving || button.dataset.idleLabel) return;
     setBusy(button, true, "Melde ab …");
     try {
       await api("logout");
@@ -2504,16 +2535,15 @@
 
   $("backupLoad").addEventListener("click", async () => {
     const button = $("backupLoad");
-    if (button.dataset.idleLabel) return;
+    if (saving || button.dataset.idleLabel) return;
     const name = $("backupSelect").value;
     if (!name || !confirmDiscard()) return;
     const token = focusTokenFor(document.activeElement);
     setBusy(button, true, "Lade Sicherung …");
     try {
       const body = await api("load", { backup: name });
-      if (loadText(body.yaml, name)) {
-        dirty = true; // noch nicht wiederhergestellt
-        showDirty();
+      if (loadText(body.yaml, "Sicherung")) {
+        markDirty(); // noch nicht wiederhergestellt
         updateButtons();
         serverMessage(
           "ok",

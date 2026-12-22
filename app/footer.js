@@ -6,38 +6,7 @@
 // Gemeinsamer Footer von Info-Seite und Konfiguration: Datenschutz und
 // Impressum aus der Konfiguration, installierte Version, Update-Hinweis.
 
-// Nur absolute Web- und Mail-Links übernehmen; "javascript:" und Ähnliches
-// würden sonst beim Antippen im Kontext der App ausgeführt, und ein relativer
-// Pfad könnte auf eine Datei dieses Servers zeigen.
-function safeLink(value) {
-  const text = String(value || "").trim();
-  if (!/^(https?:\/\/|mailto:)/i.test(text)) return "";
-  try {
-    const url = new URL(text, document.baseURI);
-    return ["https:", "http:", "mailto:"].includes(url.protocol) ? url.href : "";
-  } catch (err) {
-    return "";
-  }
-}
-
-// Eigene Konfiguration, sonst das mitgelieferte Beispiel (ADR 0008). Nur wenn
-// es die Datei nicht gibt – bei einem Server- oder Netzfehler wäre das Beispiel
-// irreführend. Manche Server antworten auf fehlende Dateien mit der Startseite
-// (Status 200, HTML); das zählt ebenfalls als "nicht vorhanden".
-function configMissing(res) {
-  return res.status === 404 || (res.ok && /text\/html/i.test(res.headers.get("Content-Type") || ""));
-}
-
-async function fetchConfigText() {
-  const res = await fetch("./custom_data.yaml", { cache: "no-store" });
-  if (configMissing(res)) {
-    const example = await fetch("./custom_data.example.yaml", { cache: "no-store" });
-    if (!example.ok) throw new Error(`HTTP ${example.status}`);
-    return example.text();
-  }
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.text();
-}
+// safeLink und loadConfig stehen in config.js.
 
 // Datenschutz und Impressum nur zeigen, wenn befüllt; den Footer immer
 // (LADEGAMS.app und die Version stehen immer darin).
@@ -177,9 +146,9 @@ setUpUpdateCheck();
 // Seiten ohne eigenes Laden der Konfiguration (die Konfiguration selbst) holen
 // die Links hier; die Info-Seite ruft fillFooterLinks nach ihrem Laden auf.
 if (document.getElementById("infoFooter")?.dataset.loadLinks === "true") {
-  fetchConfigText()
-    .then((text) => {
-      fillFooterLinks(jsyaml.load(text)?.meta || {});
+  loadConfig()
+    .then((data) => {
+      fillFooterLinks(data.meta || {});
       markNewTabLinks();
     })
     .catch(() => {

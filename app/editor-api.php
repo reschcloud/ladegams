@@ -103,7 +103,9 @@ function is_https(): bool
     if ((string) ($_SERVER['SERVER_PORT'] ?? '') === '443') {
         return true;
     }
-    return strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+    // Mehrere Proxys hintereinander: Der erste Eintrag ist die Verbindung des Browsers.
+    $forwarded = explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))[0];
+    return strtolower(trim($forwarded)) === 'https';
 }
 
 // Nur der eingebaute Testserver (php -S) ist von der HTTPS-Pflicht ausgenommen.
@@ -146,7 +148,8 @@ function require_same_origin(): void
     $ownBare = preg_replace('/:(80|443)\z/', '', $own);
     $hostBare = preg_replace('/:(80|443)\z/', '', $host);
     if ($host === '' || ($host !== $own && $hostBare !== $ownBare)) {
-        fail(403, 'Anfrage von einer fremden Seite.');
+        fail(403, 'Anfrage von einer fremden Seite. Läuft der Server hinter einem Reverse Proxy, '
+            . 'muss dieser den Host-Header unverändert weitergeben.', ['reason' => 'origin']);
     }
 }
 
@@ -239,6 +242,27 @@ function start_session(): void
     session_start();
 }
 
+// Session samt Datei und Cookie verwerfen. Danach ist ein Neustart mit neuer
+// Kennung möglich (Anmeldung in derselben Anfrage).
+function discard_session(): void
+{
+    if (session_status() !== PHP_SESSION_ACTIVE) {
+        return;
+    }
+    $_SESSION = [];
+    session_destroy();
+    $name = session_cookie_name();
+    unset($_COOKIE[$name]);
+    $params = session_get_cookie_params();
+    setcookie($name, '', [
+        'expires' => 1,
+        'path' => $params['path'],
+        'secure' => $params['secure'],
+        'httponly' => true,
+        'samesite' => 'Strict',
+    ]);
+}
+
 // Die Session gilt nur für diese Installation und nur für den aktuellen Hash:
 // Eine neue Zugangsdatei meldet alle ab.
 function hash_tag(string $hash): string
@@ -278,15 +302,17 @@ function require_auth(array $config): void
 
 /* ---------------------------------------------------------------- Dateisystem */
 
-function ensure_backup_dir(): void
+// Liefert false, wenn der Ordner nicht gegen Abruf über das Web geschützt werden kann.
+function ensure_backup_dir(): bool
 {
     if (!is_dir(BACKUP_DIR) && !@mkdir(BACKUP_DIR, 0755) && !is_dir(BACKUP_DIR)) {
         fail(500, 'Der Ordner custom_backups/ lässt sich nicht anlegen. Schreibrechte prüfen.');
     }
     // Sicherungen und Anmeldestatus braucht niemand über das Web.
     $htaccess = BACKUP_DIR . '/.htaccess';
-    if (!is_file($htaccess)) {
-        @file_put_contents(
+    $protected = is_file($htaccess);
+    if (!$protected) {
+        $protected = try_atomic_write(
             $htaccess,
             "# Von LADEGAMS angelegt: Sicherungen des Editors, nicht öffentlich.\n"
             . "<IfModule mod_authz_core.c>\n  Require all denied\n</IfModule>\n"
@@ -297,6 +323,7 @@ function ensure_backup_dir(): void
     if (!is_file($index)) {
         @file_put_contents($index, '');
     }
+    return $protected;
 }
 
 // Zweite Schutzschicht für Logos (Apache): Wer eine Logo-Datei direkt aufruft,
@@ -309,7 +336,7 @@ function ensure_image_htaccess(): bool
     if (is_file($htaccess)) {
         return true;
     }
-    return false !== @file_put_contents(
+    return try_atomic_write(
         $htaccess,
         "# Von LADEGAMS angelegt: Logos nur als Bilder ausliefern.\n"
         . "<IfModule mod_headers.c>\n"
@@ -362,19 +389,36 @@ function counter_wait(array $state): string
     return 'Bitte in ' . max(1, $minutes) . ' Minuten erneut versuchen.';
 }
 
-function atomic_write(string $target, string $bytes): void
+// Erst eine Hilfsdatei, dann umbenennen: Bei voller Platte oder Abbruch bleibt nie
+// eine halbe Datei unter dem endgültigen Namen liegen.
+function try_atomic_write(string $target, string $bytes): bool
 {
-    $dir = dirname($target);
-    $tmp = $dir . '/.tmp-' . bin2hex(random_bytes(8));
+    $tmp = dirname($target) . '/.tmp-' . bin2hex(random_bytes(8));
     if (@file_put_contents($tmp, $bytes, LOCK_EX) !== strlen($bytes)) {
         @unlink($tmp);
-        fail(500, 'Schreiben fehlgeschlagen: ' . basename($target) . '. Schreibrechte und Speicherplatz prüfen.');
+        return false;
     }
     @chmod($tmp, 0644);
     if (!@rename($tmp, $target)) {
         @unlink($tmp);
-        fail(500, 'Ersetzen fehlgeschlagen: ' . basename($target) . '. Schreibrechte prüfen.');
+        return false;
     }
+    return true;
+}
+
+function atomic_write(string $target, string $bytes): void
+{
+    if (!try_atomic_write($target, $bytes)) {
+        fail(500, 'Schreiben fehlgeschlagen: ' . basename($target) . '. Schreibrechte und Speicherplatz prüfen.');
+    }
+}
+
+// Ein symbolischer Link würde beim Umbenennen durch eine Datei ersetzt, und das
+// Ziel des Links veraltete unbemerkt.
+function data_writable(): bool
+{
+    return is_writable(__DIR__) && !is_link(DATA_FILE)
+        && (!is_file(DATA_FILE) || is_writable(DATA_FILE));
 }
 
 function data_version(): string
@@ -418,7 +462,8 @@ function create_backup(): string
     for ($i = 2; file_exists(BACKUP_DIR . '/' . $name); $i++) {
         $name = $base . '-' . $i . '.yaml';
     }
-    if (!@copy(DATA_FILE, BACKUP_DIR . '/' . $name)) {
+    $bytes = @file_get_contents(DATA_FILE);
+    if ($bytes === false || !try_atomic_write(BACKUP_DIR . '/' . $name, $bytes)) {
         fail(500, 'Sicherung der bisherigen Konfiguration fehlgeschlagen. Es wurde nichts gespeichert.');
     }
     foreach (array_slice(backup_names(), KEEP_BACKUPS) as $old) {
@@ -515,7 +560,7 @@ function css_ok(string $css): bool
         '/@import|@font-face|@namespace|\\\\|expression\s*\(|behavior\s*:|-moz-binding'
         . '|image-set|(?<![\w-])image\s*\(|url\s*\(\s*(?![\'"]?\s*#)/i',
         $css
-    ) !== 1;
+    ) === 0; // nicht "!== 1": Ein PCRE-Fehler (false) zählt als abgelehnt.
 }
 
 function href_ok(string $element, string $href): bool
@@ -620,6 +665,20 @@ function svg_copy(DOMElement $node, DOMDocument $out, ?string $ns, array &$remov
         $element->setAttribute($attrName, $value);
     }
 
+    // Ein Stylesheet als Ganzes prüfen: Kommentare, CDATA und entfernte Elemente
+    // teilen den Text, und erst zusammengesetzt entstünde "@import" oder "url(".
+    if ($name === 'style') {
+        $css = '';
+        foreach ($node->childNodes as $child) {
+            if ($child instanceof DOMText) {
+                $css .= $child->data;
+            }
+        }
+        if (!css_ok($css)) {
+            throw new SvgRejected('Stylesheet mit Verweisen nach außen');
+        }
+    }
+
     foreach ($node->childNodes as $child) {
         if ($child instanceof DOMElement) {
             $copy = svg_copy($child, $out, $ns, $removed, $count, $depth + 1);
@@ -628,9 +687,6 @@ function svg_copy(DOMElement $node, DOMDocument $out, ?string $ns, array &$remov
             }
         } elseif ($child instanceof DOMText && in_array($name, SVG_TEXT_ELEMENTS, true)) {
             // DOMText umfasst auch CDATA-Abschnitte.
-            if ($name === 'style' && !css_ok($child->data)) {
-                throw new SvgRejected('Stylesheet mit Verweisen nach außen');
-            }
             $element->appendChild($out->createTextNode($child->data));
         }
     }
@@ -789,7 +845,7 @@ function action_status(array $config): void
     ];
     if ($auth !== null) {
         $body['token'] = $auth['token'];
-        $body['writable'] = is_writable(__DIR__)
+        $body['writable'] = data_writable()
             && (!is_dir(IMAGE_DIR) || is_writable(IMAGE_DIR));
     }
     respond(200, $body);
@@ -812,8 +868,9 @@ function read_password(array $req): string
 function action_hash(array $config, array $req): void
 {
     require_https();
-    if ($config['state'] === 'ok') {
-        fail(409, 'Der Zugang ist schon eingerichtet.');
+    // Auch bei beschädigter Zugangsdatei ist die Installation web-verwaltet (ADR 0009).
+    if ($config['state'] !== 'missing') {
+        fail(409, 'Der Zugang ist schon eingerichtet. Für einen neuen zuerst custom_editor.php löschen.');
     }
     $password = read_password($req);
     if (preg_match_all('/./su', $password) < MIN_PASSWORD_CHARS) {
@@ -858,8 +915,12 @@ function action_login(array $config, array $req): void
     // Richtig: Zähler zurücksetzen. Ist die Datei gerade gesperrt, bleibt der
     // Versuch eben gezählt – das schadet nicht.
     $handle = @fopen(STATE_FILE, 'c+');
-    if ($handle !== false && flock($handle, LOCK_EX)) {
-        write_counter($handle, ['fails' => 0, 'since' => time()]);
+    if ($handle !== false) {
+        if (flock($handle, LOCK_EX | LOCK_NB)) {
+            write_counter($handle, ['fails' => 0, 'since' => time()]);
+        } else {
+            fclose($handle);
+        }
     }
 
     start_session();
@@ -872,8 +933,7 @@ function action_login(array $config, array $req): void
 function action_logout(array $config): void
 {
     require_auth($config);
-    unset($_SESSION[SESSION_KEY]);
-    session_regenerate_id(true);
+    discard_session();
     respond(200, ['ok' => true]);
 }
 
@@ -911,7 +971,7 @@ function action_logos(array $config): void
 {
     require_auth($config);
     $names = [];
-    foreach (scandir(IMAGE_DIR) ?: [] as $name) {
+    foreach (is_dir(IMAGE_DIR) ? (scandir(IMAGE_DIR) ?: []) : [] as $name) {
         $file = IMAGE_DIR . '/' . $name;
         if (preg_match(LOGO_NAME, $name) && is_file($file) && !is_link($file)) {
             $names[] = $name;
@@ -1004,7 +1064,7 @@ function action_save(array $config, array $req): void
     }
     $force = ($req['force'] ?? false) === true;
 
-    ensure_backup_dir();
+    $protected = ensure_backup_dir();
     $lock = fopen(LOCK_FILE, 'c');
     if ($lock === false || !flock($lock, LOCK_EX)) {
         fail(500, 'Die Sperrdatei lässt sich nicht anlegen. Schreibrechte prüfen.');
@@ -1020,7 +1080,11 @@ function action_save(array $config, array $req): void
         respond(200, ['ok' => true, 'version' => $current, 'backup' => '', 'unchanged' => true]);
     }
 
-    if (!is_writable(__DIR__) || (is_file(DATA_FILE) && !is_writable(DATA_FILE))) {
+    if (is_link(DATA_FILE)) {
+        fail(500, 'custom_data.yaml ist ein symbolischer Link und wird nicht ersetzt. Bitte durch '
+            . 'eine normale Datei ersetzen.');
+    }
+    if (!data_writable()) {
         fail(500, 'custom_data.yaml ist nicht beschreibbar. Schreibrechte des Webservers prüfen.');
     }
 
@@ -1028,7 +1092,12 @@ function action_save(array $config, array $req): void
     atomic_write(DATA_FILE, $yaml);
     $version = data_version();
 
-    respond(200, ['ok' => true, 'version' => $version, 'backup' => $backup]);
+    $body = ['ok' => true, 'version' => $version, 'backup' => $backup];
+    if (!$protected) {
+        $body['warning'] = 'custom_backups/.htaccess ließ sich nicht anlegen; Sicherungen sind '
+            . 'möglicherweise über das Web abrufbar. Schreibrechte prüfen.';
+    }
+    respond(200, $body);
 }
 
 /* ---------------------------------------------------------------------- Ablauf */
@@ -1049,6 +1118,10 @@ if (has_session_cookie()) {
     start_session();
 }
 $config = load_config();
+// Ein erfundenes oder abgelaufenes Cookie hinterlässt keine Session-Datei.
+if (current_auth($config) === null) {
+    discard_session();
+}
 
 // Vor der Anmeldung reichen wenige Kilobyte; große Anfragen nur mit Session.
 $limit = current_auth($config) !== null ? MAX_BODY : MAX_BODY_ANON;

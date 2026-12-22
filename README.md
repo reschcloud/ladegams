@@ -13,7 +13,7 @@ Build-Schritt, offline nutzbar.
 
 Du brauchst nur einen Webserver, der statische Dateien ausliefert (Apache, nginx, Caddy …) –
 keine Datenbank, kein Docker. PHP ist optional: Läuft es, speichert der Editor die
-Konfiguration direkt auf dem Server (siehe [Auf dem Server speichern](#auf-dem-server-speichern)).
+Konfiguration direkt auf dem Server (siehe [Auf dem Server speichern](#auf-dem-server-speichern-web-verwaltet)).
 
 ```sh
 curl -fsSL https://github.com/reschcloud/ladegams/releases/latest/download/ladegams.zip -o ladegams.zip
@@ -102,8 +102,9 @@ operators:
   Betreiberlogo.
 - **Logos:** SVG oder PNG mit transparentem Hintergrund; der Dateiname muss exakt dem Pfad in
   der YAML entsprechen (Groß-/Kleinschreibung zählt).
-- **Prüfen:** `node scripts/check.js` meldet fehlende Logos, doppelte IDs und
-  YAML-Fehler.
+- **Prüfen:** Der Editor meldet doppelte IDs, fehlende Pflichtfelder und YAML-Fehler; „Logos
+  prüfen“ meldet fehlende Dateien. Wer das Repository hat, prüft die eigene Datei samt Logos
+  mit `node scripts/check.js /pfad/zu/custom_data.yaml`.
 
 Die Felder im Einzelnen stehen als Kommentar in der Datei selbst.
 
@@ -128,6 +129,10 @@ Logos, die schon in der Konfiguration verwendet werden, lassen sich in beiden Be
 haben. Web-verwaltet zeigt die Auswahl nach der Anmeldung auch Logos, die auf dem Server
 liegen, aber gerade nicht verwendet werden. So wird nichts doppelt hochgeladen.
 
+Antwortet der Server gerade nicht, steht oben rechts „Server antwortet nicht“: Der Editor rät
+dann keine Betriebsart. Bearbeiten und „Als YAML exportieren“ gehen weiter, „Erneut
+versuchen“ fragt den Server noch einmal.
+
 Umschalten geht nur mit Zugriff auf den Server: Web-verwaltet ist eine Installation genau
 dann, wenn neben `index.html` eine Zugangsdatei `custom_editor.php` liegt (siehe unten).
 Löschen oder Umbenennen dieser Datei (z. B. in `custom_editor.php.off`) macht sie wieder
@@ -145,15 +150,16 @@ manuell.
 - **Mehrzeilig:** Betreiber-Info, Preise und die Hinweise der Karten sind Textfelder mit
   Zeilenumbrüchen; sie landen als Blocktext in der YAML und erscheinen in der App wie
   gepflegt (z. B. „0,36 €/kWh AC“ und „0,42 €/kWh DC“ untereinander).
-- **Logos:** Über „Logo-Datei …“ lässt sich je Karte und Ladestation ein Bild auswählen. Der
-  Editor legt es unter `custom_images/` ab und trägt den Pfad ein. „Logos prüfen“ meldet,
+- **Logos:** Über „Logo hochladen …“ bzw. „Logo ersetzen …“ lässt sich
+  je Karte und Ladestation ein Bild auswählen. Der Editor legt es unter `custom_images/` ab und trägt den Pfad ein. „Logos prüfen“ meldet,
   welche Pfade auf dem Server fehlen.
 - **Herunterladen:** „ZIP“ liefert `custom_data.yaml` und `custom_images/` zusammen – im
   Webroot entpacken, fertig. Ohne hochgeladene Logos genügt „YAML“. Logos sind PNG, JPG, WebP oder SVG bis 2 MB (weniger, wenn PHP auf dem
   Server weniger annimmt). SVGs baut schon der Editor aus einer Liste erlaubter Elemente
   neu auf, auch für das ZIP.
 - **Grenzen:** Kommentare der Originaldatei gehen beim Speichern verloren, unbekannte Felder
-  bleiben erhalten. Die Seite ist auf `noindex` gesetzt und nicht Teil der App.
+  bleiben samt ihrem Typ (Zahl, Ja/Nein, Liste) erhalten. Die Seite ist
+  auf `noindex` gesetzt und nicht Teil der App.
 
 ### Auf dem Server speichern (Web-verwaltet)
 
@@ -205,9 +211,13 @@ ausschließlich `custom_data.yaml`, Logos in `custom_images/` und Sicherungen in
   geht auch, die Datei kommt aber mit jedem Update wieder.
 - **Ohne PHP** (nginx, Caddy, reiner Datei-Server) bleibt der Bereich ausgeblendet. Dort
   keine `custom_editor.php` ablegen: Ohne PHP würde sie als Text ausgeliefert.
-- **nginx mit PHP:** nginx liest keine `.htaccess`. Damit Sicherungen nicht abrufbar sind
-  und Logos dieselben Schutz-Header bekommen wie unter Apache, in den `server`-Block (Pfade
-  bei einer Installation im Unterordner anpassen):
+- **Reverse Proxy vor dem PHP-Server:** Er muss den Header `Host` unverändert weitergeben und
+  `X-Forwarded-Proto: https` setzen, sonst lehnt `editor-api.php` Anmelden und Speichern ab.
+- **nginx mit PHP:** nginx liest keine `.htaccess`. Ohne die folgenden Regeln sind Sicherungen
+  und der Zähler der Fehlanmeldungen in `custom_backups/` abrufbar. In `custom_images/` darf
+  der Server nie PHP ausführen: Bei PNG, JPG und WebP prüft der Editor nur, ob die Datei wie
+  ein Bild beginnt. `^~` sorgt dafür, dass die PHP-Regel dort nicht greift. In den
+  `server`-Block (Pfade bei einer Installation im Unterordner anpassen):
 
   ```nginx
   location ^~ /custom_backups/ { deny all; }
@@ -242,10 +252,15 @@ ladegams.example.org {
 ### Offline-Nutzung
 
 Ein Service Worker (`app/sw.js`) speichert beim ersten Aufruf die App, die Schriften, die
-`custom_data.yaml` (bzw. das Beispiel) und alle darin verlinkten Logos. Solange eine Verbindung besteht, werden
-`index.html`, `info.html` und `custom_data.yaml` immer frisch vom Server geholt – Änderungen
-an der Konfiguration sind also sofort sichtbar. Der Speicher lässt sich nicht abschalten und
-wird bei der nächsten Verbindung aktualisiert.
+`custom_data.yaml` (bzw. das Beispiel) und alle darin verlinkten Logos. Solange eine
+Verbindung besteht, werden `index.html`, `info.html` und `custom_data.yaml` immer frisch vom
+Server geholt – Änderungen an der Konfiguration sind also sofort sichtbar. Braucht das Netz
+länger als drei Sekunden, erscheint die zuletzt gespeicherte Fassung; die neue wird im
+Hintergrund geladen und beim nächsten Öffnen gezeigt. Der Speicher lässt sich nicht
+abschalten.
+
+Ein Update wird nur vollständig übernommen: Fehlt beim Laden eine Datei der App, bleibt die
+bisherige Version in Betrieb. Konfiguration und Logos bleiben dabei auch offline verfügbar.
 
 ### Update-Hinweis
 
@@ -260,12 +275,17 @@ suchen“ ist sie abschaltbar.
 
 - **Seite ohne Styling, leeres Auswahlfeld:** Fast immer lädt der Server `style.css` oder
   `app.js` nicht aus. Prüfe im Browser unter „Netzwerk“, ob die Dateien mit 200 ankommen.
-- **„Daten nicht verfügbar“:** `custom_data.yaml` ist nicht ladbar (Leserechte,
-  YAML-Fehler). Den Fehler zeigt der Editor beim Öffnen der Datei.
+- **„Daten nicht verfügbar“:** Unter dem Hinweis steht die Ursache. „HTTP 403“ oder
+  „HTTP 500“: `custom_data.yaml` ist nicht ladbar, Leserechte prüfen. „HTML-Seite statt der
+  Konfiguration“: Eine Anmelde- oder Wartungsseite antwortet anstelle der Datei. Sonst ein
+  YAML-Fehler mit Zeilenangabe.
+- **„Anfrage von einer fremden Seite“ beim Speichern:** Der Reverse Proxy gibt `Host` nicht
+  unverändert weiter (siehe [oben](#auf-dem-server-speichern-web-verwaltet)).
 - **Beispieldaten statt der eigenen:** Es gibt keine `custom_data.yaml` neben `index.html`
   (Name und Groß-/Kleinschreibung prüfen).
-- **Alte Inhalte nach dem Update:** Die installierte PWA hält die Dateien im Cache. Einmal
-  neu laden; bleibt es alt, unter „Website-Daten“ bzw. in den DevTools den Service Worker
+- **Alte Inhalte nach dem Update:** Einmal neu laden. Bleibt es alt, wurden vermutlich nicht
+  alle Dateien entpackt; das ZIP noch einmal vollständig entpacken. Hilft auch das nicht,
+  unter „Website-Daten“ bzw. in den DevTools den Service Worker
   abmelden.
 
 ## Entwicklung

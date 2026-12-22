@@ -16,7 +16,11 @@ const elRecommendedPill = document.getElementById("recommendedPill");
 const elOperatorHeader = document.getElementById("operatorHeader");
 const elOperatorLogo = document.getElementById("operatorLogo");
 const elErrorState = document.getElementById("errorState");
-const elErrorText  = document.getElementById("errorText");
+const elErrorText = document.getElementById("errorText");
+const elErrorDetail = document.getElementById("errorDetail");
+const elErrorRetry = document.getElementById("errorRetry");
+const elStationBar = document.getElementById("stationBar");
+const elAppStatus = document.getElementById("appStatus");
 const elCardsSection = document.getElementById("cardsSection");
 const elInfoDialog = document.getElementById("infoDialog");
 const elInfoDialogLogo = document.getElementById("infoDialogLogo");
@@ -36,18 +40,7 @@ function escapeHtml(s) {
     .replaceAll("'", "&#039;");
 }
 
-// Logos nur vom eigenen Server: Die App lädt nichts von Dritten, auch wenn die
-// Konfiguration eine fremde Adresse enthält.
-function localImage(path) {
-  const text = String(path || "").trim();
-  if (!text) return "";
-  try {
-    const url = new URL(text, document.baseURI);
-    return url.origin === location.origin ? url.href : "";
-  } catch (err) {
-    return "";
-  }
-}
+// loadConfig, configErrorText und localImage stehen in config.js.
 
 function renderCard(card, priceText = "", infoText = "") {
   if (!card) return `<div class="muted">-</div>`;
@@ -89,7 +82,11 @@ function setOperatorHeader(operator) {
   elOperatorTitle.classList.add("hidden");
   elOperatorInfo.classList.add("hidden");
 
-  elOperatorLogo.src = "";
+  // Zuerst die Handler der vorigen Station lösen: Ein verspätetes load/error
+  // schriebe sonst deren Namen oder Logo in den Kopf der neuen.
+  elOperatorLogo.onload = null;
+  elOperatorLogo.onerror = null;
+  elOperatorLogo.removeAttribute("src");
   elOperatorLogo.alt = "";
   elOperatorTitle.textContent = "";
   elOperatorInfo.textContent = "";
@@ -109,9 +106,7 @@ function setOperatorHeader(operator) {
   // FALL 1: Logo existiert -> versuchen zu laden
   const logo = localImage(operator.logo);
   if (logo) {
-    elOperatorLogo.src = logo;
     elOperatorLogo.alt = `${name} Logo`;
-
     elOperatorLogo.onload = () => {
       elOperatorLogo.classList.remove("hidden");
       elOperatorTitle.classList.add("hidden");
@@ -123,6 +118,7 @@ function setOperatorHeader(operator) {
       elOperatorTitle.classList.remove("hidden");
     };
 
+    elOperatorLogo.src = logo;
     return;
   }
 
@@ -203,6 +199,15 @@ function closeOperatorInfo() {
 elInfoDialogOk.addEventListener("click", closeOperatorInfo);
 elInfoDialog.addEventListener("cancel", (event) => event.preventDefault());
 
+// Neue Empfehlung für Screenreader ansagen; sehend sieht man die Karten wechseln.
+function announceRecommendation(op) {
+  const card = op.preferred_card?.name;
+  const price = String(op.preferred_card_price || "").trim().replace(/\s*\n\s*/g, ", ");
+  elAppStatus.textContent = card
+    ? `${op.name}: empfohlen ${card}${price ? `, ${price}` : ""}`
+    : `${op.name}: keine Empfehlung`;
+}
+
 function onSelectChange(options) {
   const announce = !!(options && options.announce);
   const id = elSelect.value;
@@ -237,6 +242,7 @@ function onSelectChange(options) {
     // Nur bei einer Auswahl durch die Nutzerin, nicht beim ersten Laden.
     // Die kurze Zugabe lässt iOS den nativen Picker erst schließen.
     if (announce) {
+      announceRecommendation(op);
       window.setTimeout(() => openOperatorInfo(op), 120);
     }
   }, 140);
@@ -274,33 +280,14 @@ function warmOfflineCache(data) {
     .catch(() => {});
 }
 
-// Eigene Konfiguration, sonst das mitgelieferte Beispiel (ADR 0008). Nur wenn
-// es die Datei nicht gibt – bei einem Server- oder Netzfehler wäre das Beispiel
-// irreführend. Manche Server antworten auf fehlende Dateien mit der Startseite
-// (Status 200, HTML); das zählt ebenfalls als "nicht vorhanden".
-function configMissing(res) {
-  return res.status === 404 || (res.ok && /text\/html/i.test(res.headers.get("Content-Type") || ""));
-}
-
-async function fetchConfigText() {
-  const res = await fetch("./custom_data.yaml", { cache: "no-store" });
-  if (configMissing(res)) {
-    const example = await fetch("./custom_data.example.yaml", { cache: "no-store" });
-    if (!example.ok) throw new Error(`HTTP ${example.status}`);
-    return example.text();
-  }
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.text();
-}
-
 async function loadYaml() {
   try {
     // Fehler-Cards ausblenden, echte Cards zeigen
     elErrorState.classList.add("hidden");
     elCardsSection.classList.remove("hidden");
+    elStationBar.classList.remove("hidden");
 
-    const yamlText = await fetchConfigText();
-    DATA = jsyaml.load(yamlText);
+    DATA = await loadConfig();
     warmOfflineCache(DATA);
 
     // Meta
@@ -314,7 +301,7 @@ async function loadYaml() {
 
     // Betreiber in YAML zählen
     const ops = DATA?.operators || [];
-    if (!ops.length) throw new Error("Keine Betreiber in custom_data.yaml gefunden");
+    if (!ops.length) throw configError("content", "Keine Ladestationen eingetragen.");
 
     // Auswahl von Betreibern befüllen
     elSelect.innerHTML = "";
@@ -332,18 +319,30 @@ async function loadYaml() {
   } catch (err) {
     console.error(err);
 
-    // YAML nicht ladbar: Error-Karte zeigen, Rest verstecken
+    // Nicht anzeigbar: Fehlerkarte zeigen, leere Karten und Auswahl verstecken
+    const message = configErrorText(err);
     elCardsSection.classList.add("hidden");
-    elErrorText.textContent =
-      navigator.onLine === false
-        ? "Die App ist offline und es sind noch keine Daten gespeichert. " +
-          "Bitte stelle eine Internetverbindung her und lade die Seite erneut."
-        : "Die Datei 'custom_data.yaml' konnte nicht vom Webserver geladen werden. " +
-          "Bitte prüfen, ob sie im gleichen Verzeichnis liegt und per Webserver ausgeliefert wird.";
+    elOperatorHeader.classList.add("hidden");
+    elStationBar.classList.add("hidden");
+    elErrorText.textContent = message.text;
+    elErrorDetail.textContent = message.detail;
     elErrorState.classList.remove("hidden");
-
   }
 }
+
+elErrorRetry.addEventListener("click", async () => {
+  elErrorRetry.disabled = true;
+  await loadYaml();
+  elErrorRetry.disabled = false;
+  // Bei Erfolg verschwindet der Knopf; der Fokus soll nicht verloren gehen.
+  if (elErrorState.classList.contains("hidden")) document.querySelector("main.app").focus();
+  else elErrorRetry.focus();
+});
+
+// Übernimmt eine neue Version des Service Workers, kennt sie noch nicht alle Logos.
+navigator.serviceWorker?.addEventListener("controllerchange", () => {
+  if (DATA) warmOfflineCache(DATA);
+});
 
 elSelect.addEventListener("change", () => onSelectChange({ announce: true }));
 loadYaml();

@@ -57,12 +57,12 @@
   <meta name="twitter:image" content="images/og-image.png">
 
   <!-- ===== Styles & JS ===== -->
-  <link rel="stylesheet" href="style.css" />
-  <script src="js-yaml/js-yaml.min.js"></script>
-  <script src="sw-register.js" defer></script>
+  <link rel="stylesheet" href="style.css?v=3.7.0" />
+  <script src="js-yaml/js-yaml.min.js?v=3.7.0"></script>
+  <script src="sw-register.js?v=3.7.0" defer></script>
 </head>
 
-<body>
+<body class="page-app">
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
@@ -76,6 +76,9 @@
     </div>
   </header>
 
+  <!-- Ansage der neuen Empfehlung für Screenreader (app.js) -->
+  <p id="appStatus" class="sr-only" role="status"></p>
+
   <main class="app" tabindex="-1">
     <div id="operatorHeader" class="operator-header hidden">
       <img id="operatorLogo" class="operator-logo hidden" alt="" />
@@ -83,10 +86,12 @@
       <div id="operatorInfo" class="operator-info hidden"></div>
     </div>
 
-    <section id="errorState" class="error-state hidden">
+    <section id="errorState" class="error-state hidden" role="alert">
       <div class="error-card">
         <div class="error-title">Daten nicht verfügbar</div>
         <div id="errorText" class="error-text"></div>
+        <div id="errorDetail" class="error-detail"></div>
+        <button type="button" id="errorRetry" class="error-retry">Erneut versuchen</button>
       </div>
     </section>
 
@@ -101,7 +106,7 @@
           </div>
         </div>
         <div id="preferredCard" class="card-inner">
-          <div class="muted">Bitte unten eine Ladestation auswählen.</div>
+          <div class="muted">Wird geladen …</div>
         </div>
       </article>
 
@@ -121,12 +126,11 @@
   </main>
 
   <!-- Bottom picker (fixed) -->
-  <footer class="station-bar">
+  <footer id="stationBar" class="station-bar">
     <div class="station-bar-inner">
       <div class="station-row">
-        <div class="station-label">LADESTATION</div>
+        <label class="station-label" for="operatorSelect">LADESTATION</label>
         <select id="operatorSelect" class="station-select">
-          <!-- <option value="">— auswählen —</option> -->
         </select>
       </div>
     </div>
@@ -146,6 +150,7 @@
     </div>
   </dialog>
 
-  <script src="app.js"></script>
+  <script src="config.js?v=3.7.0"></script>
+  <script src="app.js?v=3.7.0"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: EUPL-1.2
  */
 
-// safeLink, fetchConfigText und der Footer stehen in footer.js.
+// loadConfig und configErrorText stehen in config.js, der Footer in footer.js.
 
 function renderParagraphs(containerEl, text) {
   containerEl.innerHTML = "";
@@ -28,12 +28,12 @@ async function loadInfoFromYaml() {
   const elInfoText  = document.getElementById("infoText");
 
   const elErrorState = document.getElementById("errorState");
-  const elErrorText  = document.getElementById("errorText");
+  const elErrorText = document.getElementById("errorText");
+  const elErrorDetail = document.getElementById("errorDetail");
 
   try {
-    const yamlText = await fetchConfigText();
-    const data = jsyaml.load(yamlText);
-    const meta = data?.meta || {};
+    const data = await loadConfig();
+    const meta = data.meta || {};
 
     // Header aus YAML
     const title = meta.page_title || "LADEGAMS.app";
@@ -53,14 +53,15 @@ async function loadInfoFromYaml() {
 
   } catch (e) {
     console.warn(e);
-    elErrorText.textContent =
-      navigator.onLine === false
-        ? "Die App ist offline und es sind noch keine Daten gespeichert. Bitte stelle eine Internetverbindung her und lade die Seite erneut."
-        : "Die Datei „custom_data.yaml“ konnte nicht geladen werden. Bitte prüfen, ob sie im gleichen Verzeichnis liegt und vom Webserver ausgeliefert wird.";
+    const message = configErrorText(e);
+    elErrorText.textContent = message.text;
+    elErrorDetail.textContent = message.detail;
     elErrorState.classList.remove("hidden");
     fillFooterLinks({});
   }
 }
+
+document.getElementById("errorRetry").addEventListener("click", loadInfoFromYaml);
 
 loadInfoFromYaml();
 

@@ -232,8 +232,15 @@ copy($root . '/app/example_images/electra.png', $app . '/custom_images/electra.p
 // Cookie-Name je Installation, abgeleitet vom Ordner des Endpunkts.
 $cookieName = 'ladegams_' . substr(hash('sha256', (string) realpath($app)), 0, 12);
 
+$sessions = $work . '/sessions';
+mkdir($sessions, 0700);
+$sessionFiles = function () use ($sessions): array {
+    clearstatcache();
+    return glob($sessions . '/sess_*') ?: [];
+};
+
 $server = proc_open(
-    [PHP_BINARY, '-S', "127.0.0.1:$port", '-t', $app],
+    [PHP_BINARY, '-d', "session.save_path=$sessions", '-S', "127.0.0.1:$port", '-t', $app],
     [0 => ['file', '/dev/null', 'r'], 1 => ['file', $work . '/server.log', 'w'], 2 => ['file', $work . '/server.log', 'a']],
     $pipes
 );
@@ -316,6 +323,20 @@ check('anonymous request gets no session cookie', $anonCookie === [], implode(' 
 expect('cookie with illegal session id is handled', 200, call(['action' => 'status'], ['cookie' => $cookieName . '=../../etc/passwd']), function (array $b): bool {
     return $b['authenticated'] === false && !isset($b['token']);
 });
+
+expect('made-up session cookie is handled', 200, call(['action' => 'status'], ['cookie' => $cookieName . '=' . str_repeat('a', 32)]), function (array $b): bool {
+    return $b['authenticated'] === false;
+});
+check('requests without login leave no session files', $sessionFiles() === [], implode(', ', $sessionFiles()));
+expect('foreign origin names the reverse proxy', 403, call(['action' => 'status'], ['origin' => 'https://evil.example', 'cookie' => false]), function (array $b): bool {
+    return ($b['reason'] ?? '') === 'origin';
+});
+
+// Unter HTTPS (hier vom Proxy gemeldet) keine Anfragen von der http-Fassung.
+foreach (['https', 'HTTPS', 'https, http'] as $proto) {
+    expect("http origin under $proto is refused", 403, call(['action' => 'status'], ['origin' => "http://127.0.0.1:$port", 'cookie' => false, 'headers' => ["X-Forwarded-Proto: $proto"]]));
+    expect("https origin under $proto is accepted", 200, call(['action' => 'status'], ['origin' => "https://127.0.0.1:$port", 'cookie' => false, 'headers' => ["X-Forwarded-Proto: $proto"]]));
+}
 
 $mark = log_mark();
 expect_refused('action as array is refused', call(['action' => ['status']], ['cookie' => false]));
@@ -454,6 +475,15 @@ expect('save with wrong token is refused', 403, call($save($version), ['token' =
 $png = base64_encode("\x89PNG\r\n\x1a\n" . str_repeat("\0", 32));
 $auth = ['token' => $token];
 
+// Fehlt der Logo-Ordner noch, ist die Liste leer – ohne Meldung im Log.
+rename($app . '/custom_images', $app . '/images-away');
+$mark = log_mark();
+expect('logo list without a logo folder is empty', 200, call(['action' => 'logos'], $auth), function (array $b): bool {
+    return $b['logos'] === [];
+});
+check('missing logo folder leaves no PHP message in the log', ($problems = log_problems($mark)) === '', $problems);
+rename($app . '/images-away', $app . '/custom_images');
+
 expect('double extension is refused', 422, call($logo('x.php.png', $png), $auth));
 expect('path in logo name is refused', 422, call($logo('../index.png', $png), $auth));
 expect('.htaccess is refused', 422, call($logo('.htaccess', $png), $auth));
@@ -577,6 +607,14 @@ if (!class_exists('DOMDocument')) {
     $refused('external url() in style is refused', $svg . '<style>rect{fill:url(https://example.org/x)}</style></svg>');
     $refused('css escape is refused', $svg . '<style>rect{fill:u\72 l(https://example.org/x)}</style></svg>');
     $refused('@import is refused', $svg . '<style>@import "https://example.org/x.css";</style></svg>');
+    // Kommentar, CDATA oder ein entferntes Element teilen den Text; geprüft wird das Ganze.
+    $refused('@import split by a comment is refused', $svg . '<style>@imp<!-- -->ort "https://example.org/x.css";</style></svg>');
+    $refused('@import split by CDATA is refused', $svg . '<style>@imp<![CDATA[ort "https://example.org/x.css";]]></style></svg>');
+    $refused('url() split by a removed element is refused', $svg . '<style>rect{fill:ur<b/>l(https://example.org/x)}</style></svg>');
+    $refused('url() with a no-break space is refused', $svg . '<rect fill="url(&#xA0;#x)"/></svg>');
+    $cleaned('harmless style with comment and CDATA is kept', $svg . '<style>.a{fill:<!-- x -->red}<![CDATA[.b{fill:url(#g)}]]></style></svg>', function (array $b, string $xml): bool {
+        return strpos($xml, 'url(#g)') !== false;
+    });
     $refused('image-set is refused', '<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:image-set(&quot;https://example.org/x&quot; 1x)"/></svg>');
     $refused('external url() in attribute is refused', '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="url(https://example.org/x)"/></svg>');
     $refused('external entity is refused', '<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]><svg xmlns="http://www.w3.org/2000/svg"><text>&x;</text></svg>');
@@ -734,9 +772,24 @@ $treeAfter = tree($work);
 check('refused saves created no file', array_diff($treeAfter, $treeBefore) === [], implode(', ', array_map('json_encode', array_diff($treeAfter, $treeBefore))));
 check('refused saves left no temporary files', preg_grep('#(^|/)\.tmp-#', $treeAfter) === []);
 
+// Ein symbolischer Link als custom_data.yaml wird nicht durch eine Datei ersetzt.
+rename($app . '/custom_data.yaml', $work . '/shared.yaml');
+symlink($work . '/shared.yaml', $app . '/custom_data.yaml');
+expect('save over a symbolic link is refused', 500, call($save($version, ['yaml' => $changed]), $auth));
+check('symbolic link and its target are untouched', is_link($app . '/custom_data.yaml') && file_get_contents($work . '/shared.yaml') === $dataBefore);
+expect('status reports a symbolic link as not writable', 200, call(['action' => 'status']), function (array $b): bool {
+    return $b['writable'] === false;
+});
+unlink($app . '/custom_data.yaml');
+rename($work . '/shared.yaml', $app . '/custom_data.yaml');
+expect('status reports a normal file as writable', 200, call(['action' => 'status']), function (array $b): bool {
+    return $b['writable'] === true;
+});
+
 /* ---------------------------------------------------------------- Abmelden */
 
 expect('logout', 200, call(['action' => 'logout'], $auth));
+check('logout removes the session file', $sessionFiles() === [], implode(', ', $sessionFiles()));
 expect('status after logout', 200, call(['action' => 'status']), function (array $b): bool {
     return $b['authenticated'] === false;
 });
@@ -792,6 +845,101 @@ call(['action' => 'login', 'password' => 'falsch-falsch-falsch'], ['cookie' => f
 $counted = json_decode((string) file_get_contents($loginState), true);
 check('failed login is counted', ($counted['fails'] ?? 0) === 1);
 
+/* ------------------------------------------- Sitzungsende und neuer Zugang */
+
+$relogin = function () use ($password): array {
+    global $cookie;
+    $cookie = '';
+    [, $b] = call(['action' => 'login', 'password' => $password]);
+    return ['token' => (string) ($b['token'] ?? '')];
+};
+array_map('unlink', $sessionFiles());
+$auth = $relogin();
+expect('logged in again', 200, call(['action' => 'backups'], $auth));
+// Zwei Stunden ohne Aktivität: den Zeitstempel in der Session-Datei zurückdrehen.
+$files = $sessionFiles();
+check('login creates exactly one session file', count($files) === 1, implode(', ', $files));
+$raw = (string) file_get_contents($files[0] ?? '/dev/null');
+$old = preg_replace_callback('/"seen";i:(\d+)/', function (array $m): string {
+    return '"seen";i:' . ((int) $m[1] - 7300);
+}, $raw);
+check('session file holds the time of the last activity', $old !== $raw);
+file_put_contents($files[0] ?? '/dev/null', $old);
+expect('session ends after two idle hours', 401, call(['action' => 'backups'], $auth));
+
+$auth = $relogin();
+$accessFile = (string) file_get_contents($app . '/custom_editor.php');
+file_put_contents($app . '/custom_editor.php', "<?php\nreturn ['password_hash' => '" . password_hash('ein-ganz-anderes-passwort', PASSWORD_DEFAULT) . "'];\n");
+expect('a new access file ends running sessions', 401, call(['action' => 'backups'], $auth));
+file_put_contents($app . '/custom_editor.php', $accessFile);
+
+/* ------------------------------------------------- HTTPS-Pflicht (php-cgi) */
+
+// php -S ist von der HTTPS-Pflicht ausgenommen; unter CGI gilt sie wie auf einem
+// echten Webserver.
+$cgi = PHP_BINDIR . '/php-cgi';
+if (!is_executable($cgi)) {
+    $cgi = trim((string) shell_exec('command -v php-cgi 2>/dev/null'));
+}
+if ($cgi === '') {
+    echo "  note  php-cgi is missing: HTTPS requirement and Secure cookie not checked\n";
+    check('php-cgi is available where it is required', getenv('REQUIRE_CGI') !== '1');
+} else {
+    /** @return array{0:int,1:?array,2:string} */
+    $cgiCall = function (array $body, array $env) use ($cgi, $app, $sessions): array {
+        $content = (string) json_encode($body);
+        $process = proc_open(
+            [$cgi, '-d', "session.save_path=$sessions"],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+            $pipes,
+            $app,
+            $env + [
+                'PATH' => (string) getenv('PATH'),
+                'REDIRECT_STATUS' => '1',
+                'GATEWAY_INTERFACE' => 'CGI/1.1',
+                'SERVER_PROTOCOL' => 'HTTP/1.1',
+                'SERVER_PORT' => '80',
+                'REQUEST_METHOD' => 'POST',
+                'SCRIPT_FILENAME' => $app . '/editor-api.php',
+                'SCRIPT_NAME' => '/editor-api.php',
+                'CONTENT_TYPE' => 'application/json',
+                'CONTENT_LENGTH' => (string) strlen($content),
+                'HTTP_HOST' => 'ladegams.example',
+                'HTTP_X_LADEGAMS_EDITOR' => '1',
+            ]
+        );
+        fwrite($pipes[0], $content);
+        fclose($pipes[0]);
+        $answer = (string) stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        proc_close($process);
+        [$head, $json] = explode("\r\n\r\n", $answer, 2) + ['', ''];
+        $status = preg_match('/^Status:\s*(\d{3})/mi', $head, $m) ? (int) $m[1] : 200;
+        $decoded = json_decode($json, true);
+        return [$status, is_array($decoded) ? $decoded : null, $head];
+    };
+    $loginBody = ['action' => 'login', 'password' => $password];
+
+    [$status, $b] = $cgiCall(['action' => 'status'], []);
+    check('plain http: status reports missing HTTPS', $status === 200 && ($b['https'] ?? null) === false, "HTTP $status " . json_encode($b));
+    [$status, $b, $head] = $cgiCall($loginBody, []);
+    check('plain http: login is refused', $status === 403 && stripos($head, 'Set-Cookie') === false, "HTTP $status " . json_encode($b));
+    [$status] = $cgiCall($loginBody, ['REMOTE_ADDR' => '127.0.0.1']);
+    check('plain http: 127.0.0.1 is no exception', $status === 403, "HTTP $status");
+    [$status, $b, $head] = $cgiCall($loginBody, ['HTTPS' => 'on', 'SERVER_PORT' => '443']);
+    $cookieLine = implode(' | ', preg_grep('/^Set-Cookie:/i', explode("\r\n", $head)) ?: []);
+    check('https: login works', $status === 200 && strlen($b['token'] ?? '') === 64, "HTTP $status " . json_encode($b));
+    check('https: session cookie is Secure, HttpOnly, SameSite=Strict', preg_match('/;\s*secure/i', $cookieLine) === 1
+        && stripos($cookieLine, 'HttpOnly') !== false && stripos($cookieLine, 'SameSite=Strict') !== false, $cookieLine);
+
+    $session = preg_match('/Set-Cookie:\s*([^;]+)/i', $cookieLine, $m) ? $m[1] : '';
+    $saveBody = $save('', ['force' => true]);
+    [$status] = $cgiCall($saveBody, ['HTTP_COOKIE' => $session, 'HTTP_X_LADEGAMS_TOKEN' => (string) ($b['token'] ?? '')]);
+    check('plain http: save with a valid session is refused', $status === 403, "HTTP $status");
+    [$status] = $cgiCall($saveBody, ['HTTP_COOKIE' => $session, 'HTTP_X_LADEGAMS_TOKEN' => (string) ($b['token'] ?? ''), 'HTTP_X_FORWARDED_PROTO' => 'https']);
+    check('https behind a proxy: save works', $status === 200, "HTTP $status");
+}
+
 /* --------------------------------------- Umschalten nur über den Server */
 
 // Zugangsdatei umbenennen = zurück in den manuellen Modus, auch für eine laufende Sitzung.
@@ -816,6 +964,7 @@ file_put_contents($app . '/custom_editor.php', "<?php\nreturn ['password_hash' =
 expect('syntax error in the access file is reported, not a crash', 200, call(['action' => 'status']), function (array $b): bool {
     return $b['configured'] === false && $b['configInvalid'] === true && $b['mode'] === 'web';
 });
+expect('hash with a broken access file is refused', 409, call(['action' => 'hash', 'password' => $password], ['cookie' => false]));
 file_put_contents($app . '/custom_editor.php', "Text davor\n" . (string) ($setup['file'] ?? ''));
 expect('output before <?php does not break the answer', 200, call(['action' => 'status']), function (array $b): bool {
     global $lastRaw;

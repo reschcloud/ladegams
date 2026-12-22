@@ -1,6 +1,6 @@
 # 0008 – Keep operator data out of the release; ship the example under its own name
 
-- Status: accepted
+- Status: accepted; fallback rule refined by [0011](0011-consistent-offline-cache.md)
 - Date: 2026-12-14
 - Supersedes: [0003](0003-install-and-update.md)
 

@@ -64,7 +64,7 @@
 
     function copy(value, depth) {
       if (value === null || typeof value !== "object") return value;
-      if (value instanceof Date) return value.toISOString();
+      if (value instanceof Date) return new Date(value.getTime());
       if (seen.has(value) || depth > EXTRA_MAX_DEPTH || ++state.nodes > EXTRA_MAX_NODES) {
         state.dropped = true;
         return undefined;
@@ -94,6 +94,7 @@
     const meta = source.meta && typeof source.meta === "object" ? source.meta : {};
 
     const model = {
+      extra: omit(source, ["meta", "cards", "operators"]),
       meta: {
         page_title: str(meta.page_title),
         intro_text: str(meta.intro_text),
@@ -197,6 +198,7 @@
         impressum_url: "",
         extra: {}
       },
+      extra: {},
       cards: [],
       operators: []
     };
@@ -230,14 +232,13 @@
     const used = new Set();
     const anchors = new Map();
     for (const card of model.cards || []) {
-      anchors.set(card.key, yamlKey(card.key, used));
+      anchors.set(card.key, anchorName(card.key, used));
     }
 
     lines.push("", "# Ladekarten:", "cards:");
 
     for (const card of model.cards || []) {
-      const key = anchors.get(card.key);
-      lines.push(`  ${key}: &${key}`);
+      lines.push(`  ${yamlKey(card.key)}: &${anchors.get(card.key)}`);
       lines.push(`    name: ${scalar(card.name, 6)}`);
       lines.push(`    logo: ${scalar(card.logo, 6)}`);
       lines.push(...mapping(card.extra, 4));
@@ -266,11 +267,15 @@
       lines.push(...mapping(op.extra, 4));
     }
 
+    const extra = mapping(model.extra, 0);
+    if (extra.length) lines.push("", "# Weitere Felder:", ...extra);
+
     return `${lines.join("\n").replace(/\n{3,}/g, "\n\n")}\n`;
   }
 
-  // Schlüsselnamen müssen gültige YAML-Schlüssel und Anker sein.
-  function yamlKey(key, taken) {
+  // Anker (&name) dürfen nur einfache Zeichen enthalten; der Schlüssel der Karte
+  // selbst bleibt unverändert (yamlKey).
+  function anchorName(key, taken) {
     let base = String(key || "karte").replace(/[^A-Za-z0-9_-]/g, "");
     if (!base || /^[0-9]/.test(base)) base = `karte${base}`;
     let result = base;
@@ -333,52 +338,57 @@
       : quoted(key);
   }
 
+  // Zusatzfelder behalten ihren Typ: false bleibt false und wird nicht "false".
+  // Liefert null für Texte, Listen und Objekte.
+  function typedScalar(value) {
+    if (value === null) return "null";
+    if (typeof value === "boolean") return String(value);
+    if (typeof value === "number") {
+      if (Number.isNaN(value)) return ".nan";
+      if (!Number.isFinite(value)) return value > 0 ? ".inf" : "-.inf";
+      return String(value);
+    }
+    if (value instanceof Date) return value.toISOString();
+    return null;
+  }
+
+  // Wert hinter "schlüssel:" oder "-": in derselben Zeile (inline) oder darunter.
+  function node(value, indent) {
+    const typed = typedScalar(value);
+    if (typed !== null) return { inline: typed };
+    if (Array.isArray(value)) {
+      return value.length ? { lines: sequence(value, indent) } : { inline: "[]" };
+    }
+    if (typeof value === "object") {
+      const lines = mapping(value, indent);
+      return lines.length ? { lines } : { inline: "{}" };
+    }
+    return { inline: scalar(value, indent) };
+  }
+
   function mapping(object, indent) {
     if (!object || typeof object !== "object") return [];
-
     const pad = " ".repeat(indent);
-    const lines = [];
-
+    const out = [];
     for (const [key, value] of Object.entries(object)) {
-      if (value === undefined || value === null) continue;
-
-      if (Array.isArray(value)) {
-        const nested = sequence(value, indent + 2);
-        if (nested.length) lines.push(`${pad}${yamlKey(key)}:`, ...nested);
-        continue;
-      }
-
-      if (typeof value === "object") {
-        const nested = mapping(value, indent + 2);
-        if (nested.length) lines.push(`${pad}${yamlKey(key)}:`, ...nested);
-        continue;
-      }
-
-      lines.push(`${pad}${yamlKey(key)}: ${scalar(value, indent + 2)}`);
+      if (value === undefined) continue;
+      const { inline, lines } = node(value, indent + 2);
+      if (lines) out.push(`${pad}${yamlKey(key)}:`, ...lines);
+      else out.push(`${pad}${yamlKey(key)}: ${inline}`);
     }
-
-    return lines;
+    return out;
   }
 
   function sequence(array, indent) {
     const pad = " ".repeat(indent);
-    const lines = [];
-
+    const out = [];
     for (const value of array) {
-      if (value === undefined || value === null) continue;
-
-      if (Array.isArray(value) || typeof value === "object") {
-        const nested = mapping(value, indent + 2);
-        if (!nested.length) continue;
-        lines.push(`${pad}- ${nested[0].trim()}`);
-        lines.push(...nested.slice(1));
-        continue;
-      }
-
-      lines.push(`${pad}- ${scalar(value, indent + 2)}`);
+      if (value === undefined) continue;
+      const { inline, lines } = node(value, indent + 2);
+      if (lines) out.push(`${pad}-`, ...lines);
+      else out.push(`${pad}- ${inline}`);
     }
-
-    return lines;
+    return out;
   }
 
   /* ----------------------------------------------------------- Prüfungen */
@@ -451,8 +461,8 @@
 
       const id = str(op.id).trim();
       if (!id) add("error", where, "ID fehlt.", `${base}.id`);
-      else if (/\s/.test(id)) add("warn", where, "ID enthält Leerzeichen – besser ohne.", `${base}.id`);
       else if (ids.has(id)) add("error", where, `ID „${id}“ ist doppelt.`, `${base}.id`);
+      else if (/\s/.test(id)) add("warn", where, "ID enthält Leerzeichen – besser ohne.", `${base}.id`);
       ids.add(id);
 
       if (str(op.logo).trim() && !isLocalPath(op.logo)) add("error", where, localLogo, `${base}.logo`);
@@ -534,6 +544,116 @@
     }
     for (const op of bad) op.id = uniqueKey(slugify(op.name, "station"), taken);
     return bad.length;
+  }
+
+  /* -------------------------------------------------------------- Logos */
+
+  // Genau ein Punkt vor der Endung: editor-api.php lehnt "logo.php.png" ab,
+  // weil manche Server solche Namen als PHP ausführen würden.
+  function sanitizeFileName(name) {
+    const dot = name.lastIndexOf(".");
+    const base = dot > 0 ? name.slice(0, dot) : name;
+    const ext = dot > 0 ? name.slice(dot).toLowerCase() : "";
+    const clean = base
+      .replace(/ä/g, "ae")
+      .replace(/ö/g, "oe")
+      .replace(/ü/g, "ue")
+      .replace(/Ä/g, "Ae")
+      .replace(/Ö/g, "Oe")
+      .replace(/Ü/g, "Ue")
+      .replace(/ß/g, "ss")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^A-Za-z0-9_-]+/g, "-")
+      .replace(/-+/g, "-")
+      .replace(/^[-_]+|[-_]+$/g, "")
+      .slice(0, 80);
+    return (clean || "logo") + ext;
+  }
+
+  // Name der hochgeladenen Datei mit der Endung, die zum Inhalt passt
+  // (ein PNG namens .jpg wird .png).
+  function logoFileName(name, type) {
+    const clean = sanitizeFileName(name);
+    const dot = clean.lastIndexOf(".");
+    const ext = dot > 0 ? clean.slice(dot) : "";
+    if (ext === type || (type === ".jpg" && ext === ".jpeg")) return clean;
+    return `${dot > 0 ? clean.slice(0, dot).replace(/\./g, "-") : clean}${type}`;
+  }
+
+  // Tatsächlicher Bildtyp nach den ersten Bytes – die Endung lügt manchmal
+  // (PNG, das .jpg heißt). Der Server prüft dasselbe und lehnt sonst ab.
+  function detectImageType(bytes) {
+    const starts = (...values) => values.every((value, index) => bytes[index] === value);
+    if (starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return ".png";
+    if (starts(0xff, 0xd8, 0xff)) return ".jpg";
+    if (
+      starts(0x52, 0x49, 0x46, 0x46) &&
+      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+    ) {
+      return ".webp";
+    }
+    const head = new TextDecoder().decode(bytes.subarray(0, 4096));
+    if (/<svg[\s>]/i.test(head)) return ".svg";
+    return null;
+  }
+
+  // Pfade, auf die das Modell verweist, ohne den Eintrag except.
+  function logoReferences(model, except) {
+    const paths = new Set();
+    for (const entry of [...(model.cards || []), ...(model.operators || [])]) {
+      if (entry !== except && entry.logo) paths.add(entry.logo);
+    }
+    return paths;
+  }
+
+  // Ein neues Logo bekommt einen Namen, den weder ein anderer Anhang noch ein
+  // anderer Eintrag benutzt – sonst zeigten zwei Einträge dasselbe Bild.
+  function uniqueLogoPath(model, attached, name, entry) {
+    const taken = logoReferences(model, entry);
+    for (const path of attached) taken.add(path);
+    return freeLogoPath(name, taken, 1);
+  }
+
+  // Nächster freier Name nach einem Namenskonflikt auf dem Server: "-2", "-3" …,
+  // aber nie einer, den schon ein Eintrag, ein Anhang oder eine Datei auf dem
+  // Server (soweit bekannt) hat.
+  function nextLogoPath(model, attached, onServer, path) {
+    const taken = logoReferences(model);
+    for (const other of [...attached, ...(onServer || [])]) taken.add(other);
+    taken.add(path);
+    return freeLogoPath(path.split("/").pop(), taken, 2);
+  }
+
+  function freeLogoPath(name, taken, first) {
+    const dot = name.lastIndexOf(".");
+    const ext = name.slice(dot);
+    if (first === 1 && !taken.has(CARD_LOGO_DIR + name)) return CARD_LOGO_DIR + name;
+    const base = name.slice(0, dot).replace(first === 1 ? /$/ : /-\d{1,2}$/, "").slice(0, 76);
+    let n = 2;
+    while (taken.has(`${CARD_LOGO_DIR}${base}-${n}${ext}`)) n += 1;
+    return `${CARD_LOGO_DIR}${base}-${n}${ext}`;
+  }
+
+  // Anhang samt allen Verweisen darauf umbenennen. files: Map Pfad → Datei. Das
+  // Ziel muss frei sein (nextLogoPath), sonst ginge ein anderer Anhang verloren.
+  function renameLogo(model, files, from, to) {
+    if (files.has(to) || logoReferences(model).has(to)) {
+      throw new Error("Der neue Logo-Name ist schon vergeben.");
+    }
+    const file = files.get(from);
+    files.delete(from);
+    files.set(to, file);
+    for (const entry of [...model.cards, ...model.operators]) {
+      if (entry.logo === from) entry.logo = to;
+    }
+  }
+
+  // Sagt die Antwort auf "status" sicher, dass es den Endpunkt hier nicht gibt?
+  // 404: Datei fehlt; 405/501: reiner Datei-Server; 200 ohne JSON: kein PHP. Alles
+  // andere (500, 429, 403, Netzfehler = undefined) lässt die Betriebsart offen (ADR 0012).
+  function endpointMissing(status) {
+    return status === 404 || status === 405 || status === 501 || (status >= 200 && status < 300);
   }
 
   function isImagePath(path) {
@@ -690,19 +810,21 @@
     "shape-rendering", "image-rendering", "vector-effect"
   ];
 
+  // Leerraum ausgeschrieben statt \s: In JavaScript zählt dazu auch das geschützte
+  // Leerzeichen, in PHP nicht – beide Fassungen müssen gleich entscheiden.
   const CSS_FORBIDDEN =
-    /@import|@font-face|@namespace|\\|expression\s*\(|behavior\s*:|-moz-binding|image-set|(?<![\w-])image\s*\(|url\s*\(\s*(?!['"]?\s*#)/i;
+    /@import|@font-face|@namespace|\\|expression[ \t\r\n\f\v]*\(|behavior[ \t\r\n\f\v]*:|-moz-binding|image-set|(?<![\w-])image[ \t\r\n\f\v]*\(|url[ \t\r\n\f\v]*\([ \t\r\n\f\v]*(?!['"]?[ \t\r\n\f\v]*#)/i;
 
   function cssOk(css) {
     return !CSS_FORBIDDEN.test(css);
   }
 
   function hrefOk(element, href) {
-    const text = href.trim();
+    const text = href.replace(/^[ \t\r\n\v]+|[ \t\r\n\v]+$/g, "");
     if (text.startsWith("#")) return /^#[A-Za-z_][\w.:-]*$/.test(text);
     return (
       element === "image" &&
-      /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=\s]+$/.test(text)
+      /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/= \t\r\n\f\v]+$/.test(text)
     );
   }
 
@@ -769,14 +891,17 @@
 
       let inner = "";
       const children = node.childNodes || [];
+      const isText = (child) => child.nodeType === 3 || child.nodeType === 4;
+      // Ein Stylesheet als Ganzes prüfen: Kommentare, CDATA und entfernte Elemente
+      // teilen den Text, und erst zusammengesetzt entstünde "@import" oder "url(".
+      if (name === "style" && !cssOk(Array.from(children).filter(isText).map((c) => c.data).join(""))) {
+        throw new Error("Stylesheet mit Verweisen nach außen");
+      }
       for (let i = 0; i < children.length; i++) {
         const child = children[i];
         if (child.nodeType === 1) {
           inner += copy(child, depth + 1, false);
-        } else if ((child.nodeType === 3 || child.nodeType === 4) && SVG_TEXT_ELEMENTS.includes(name)) {
-          if (name === "style" && !cssOk(child.data)) {
-            throw new Error("Stylesheet mit Verweisen nach außen");
-          }
+        } else if (isText(child) && SVG_TEXT_ELEMENTS.includes(name)) {
           inner += xmlEscape(child.data, false);
         }
       }
@@ -826,6 +951,13 @@
     slugify,
     isImagePath,
     isLocalPath,
+    logoFileName,
+    detectImageType,
+    logoReferences,
+    uniqueLogoPath,
+    nextLogoPath,
+    renameLogo,
+    endpointMissing,
     newCardKey,
     newOperatorId,
     repairOperatorIds,

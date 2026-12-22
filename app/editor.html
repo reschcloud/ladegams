@@ -10,6 +10,8 @@
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://api.github.com; font-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <!-- Die Anfragen des Editors erkennt der Service Worker am Referrer (sw.js). -->
+  <meta name="referrer" content="same-origin" />
   <meta name="robots" content="noindex, nofollow" />
   <meta name="description" content="Konfiguration der LADEGAMS bearbeiten" />
   <title>LADEGAMS – Konfiguration</title>
@@ -18,9 +20,9 @@
   <meta name="theme-color" content="#474b59" media="(prefers-color-scheme: dark)" />
 
   <link rel="icon" href="images/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="style.css" />
-  <script src="js-yaml/js-yaml.min.js"></script>
-  <script src="editor-lib.js"></script>
+  <link rel="stylesheet" href="style.css?v=3.7.0" />
+  <script src="js-yaml/js-yaml.min.js?v=3.7.0"></script>
+  <script src="editor-lib.js?v=3.7.0"></script>
 </head>
 
 <body class="page-editor ed-loading">
@@ -83,6 +85,7 @@
           <span id="issueSummary" class="ed-status-pill">Wird geprüft …</span>
           <button type="button" id="logoCheckButton" class="ed-button ed-button--ghost ed-button--small"
                   data-mode="manual">Logos prüfen</button>
+          <button type="button" id="loadRetry" class="ed-button ed-button--small hidden">Erneut laden</button>
         </div>
       </div>
       <div id="issues" class="ed-issues"></div>
@@ -189,11 +192,6 @@
               <p class="ed-note">Die Sicherung wird in den Editor geladen und noch nicht gespeichert.</p>
             </section>
 
-            <section class="ed-server-group" aria-labelledby="hExportGroup">
-              <h3 class="ed-h3" id="hExportGroup">Sicherungskopie</h3>
-              <button type="button" id="exportYaml" class="ed-textbutton">Als YAML exportieren (Sicherungskopie)</button>
-            </section>
-
             <section class="ed-server-group ed-server-group--session" aria-labelledby="hSessionGroup">
               <h3 class="ed-h3" id="hSessionGroup">Sitzung</h3>
               <div class="ed-row ed-row--wrap">
@@ -206,6 +204,21 @@
           </div>
 
           <div id="serverMessage" class="ed-issue ed-msg" role="status"></div>
+        </section>
+
+        <!-- Der Server hat nicht gesagt, ob die Installation web-verwaltet ist (ADR 0012) -->
+        <section class="ed-panel hidden" data-mode="unknown" aria-labelledby="hUnknown">
+          <h2 class="ed-h2 ed-head" id="hUnknown">Server antwortet nicht</h2>
+          <p class="ed-hint">Ob hier direkt gespeichert werden kann, ist gerade nicht feststellbar.</p>
+          <p id="unknownText" class="ed-issue ed-issue--error"></p>
+          <button type="button" id="unknownRetry" class="ed-button">Erneut versuchen</button>
+        </section>
+
+        <!-- Immer erreichbar, auch ohne Anmeldung: Änderungen lassen sich so stets sichern. -->
+        <section class="ed-panel hidden" data-mode="web unknown" aria-labelledby="hExport">
+          <h2 class="ed-h2 ed-head" id="hExport">Sicherungskopie</h2>
+          <button type="button" id="exportYaml" class="ed-textbutton">Als YAML exportieren (Sicherungskopie)</button>
+          <p id="exportMessage" class="ed-note" role="status"></p>
         </section>
 
         <section class="ed-panel" data-mode="manual" aria-labelledby="hDownload">
@@ -360,8 +373,9 @@
                 aria-label="Hinweis ausblenden"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></button>
       </div>
       <p class="update-command">
-        Zum Aktualisieren <code>app/</code> durch den Ordner aus Release
-        <span id="updateVersion">–</span> ersetzen.
+        Zum Aktualisieren das ZIP von Release <span id="updateVersion">–</span> über die
+        bestehende Installation entpacken. Vorher nichts löschen: Eigene Konfiguration
+        und Logos bleiben dabei erhalten.
       </p>
     </div>
 
@@ -375,9 +389,10 @@
   </div>
 </footer>
 
-  <script src="version.js"></script>
-  <script src="update-check.js"></script>
-  <script src="footer.js"></script>
-  <script src="editor.js"></script>
+  <script src="version.js?v=3.7.0"></script>
+  <script src="update-check.js?v=3.7.0"></script>
+  <script src="config.js?v=3.7.0"></script>
+  <script src="footer.js?v=3.7.0"></script>
+  <script src="editor.js?v=3.7.0"></script>
 </body>
 </html>

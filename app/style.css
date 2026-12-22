@@ -132,6 +132,9 @@ body{
   padding:0;
   padding-top: env(safe-area-inset-top);
   padding-bottom: env(safe-area-inset-bottom);
+  /* Notch im Querformat */
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
   font-family: "SUSE", "Helvetica", "Arial", sans-serif;
   color:var(--text);
   background-color:var(--bg0);
@@ -141,6 +144,8 @@ body{
 
 /* Sichtbarer Fokus für Tastatur – überall gleich. Nicht für Elemente, die
    nur per Skript den Fokus bekommen (tabindex="-1", z. B. <main>). */
+/* main erhält den Fokus nur per Skript (Hinweis bestätigt) – kein Rahmen um die Seite. */
+main[tabindex="-1"]:focus{ outline:none; }
 :is(button, input, select, textarea, a, summary, pre, [tabindex]:not([tabindex="-1"])):focus-visible{
   outline:2px solid var(--focus);
   outline-offset:2px;
@@ -284,12 +289,6 @@ h1{
   border: 1px solid var(--warn-line);
   border-radius: var(--r2);
   padding: 8px 12px;
-
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 
 .cards{
@@ -334,17 +333,11 @@ h1{
   font-weight:600;
   line-height:1.2;
   padding:5px 10px;
-  border-radius:999px;
+  border-radius:14px;
   border:1px solid var(--primary);
   background:var(--primary);
   color:var(--on-primary);
-  white-space:nowrap;
-}
-
-.chip--ok{
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  max-width:100%;
 }
 
 .error-state { margin-bottom: 12px; }
@@ -370,6 +363,29 @@ h1{
   color: var(--ink);
 }
 
+.error-detail{
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.error-detail:empty{ display:none; }
+
+.error-retry{
+  margin-top: 14px;
+  min-height: 48px;
+  padding: 10px 18px;
+  font: inherit;
+  font-weight: 700;
+  border: 1px solid var(--primary);
+  border-radius: var(--r2);
+  background: var(--primary);
+  color: var(--on-primary);
+  cursor: pointer;
+}
+.error-retry:disabled{ opacity:.6; cursor:default; }
+
 
 /* ===== Inneres der Karte (Logo und Text) ===== */
 .card-inner{
@@ -380,7 +396,7 @@ h1{
 
 .row{
   display:grid;
-  grid-template-columns:118px 1fr;
+  grid-template-columns:118px minmax(0,1fr);
   gap:12px;
   align-items:center;
 }
@@ -423,15 +439,13 @@ h1{
   display: inline-block;
   margin-top: 6px;
   padding: 6px 10px;
-  border-radius: 999px;
+  border-radius: 15px;
   border: 1px solid var(--control-border);
   color: var(--ink);
   font-size: var(--f-small);
   font-weight: 700;
-  line-height: 1;
+  line-height: 1.25;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* Zeilenumbrüche aus YAML korrekt rendern */
@@ -439,6 +453,16 @@ h1{
 .operator-info,
 .price-pill{
   white-space: pre-line;
+}
+
+/* Lange Wörter umbrechen statt abschneiden */
+.title,
+.card-info,
+.price-pill,
+.chip,
+.operator-title,
+.operator-info{
+  overflow-wrap: anywhere;
 }
 
 
@@ -449,6 +473,8 @@ h1{
   right: 0;
   bottom: 0;
   z-index: 20;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
   background: color-mix(in srgb, var(--bg0) 94%, transparent);
   border-top: 1px solid var(--line-subtle);
   backdrop-filter: blur(10px);
@@ -686,24 +712,38 @@ select option{
   .info-page{ padding:16px; }
 }
 
-/* ===== Sehr schmale Displays: Unnötige Infos ausblenden ===== */
+/* ===== Sehr schmale Displays: Logo über dem Text ===== */
 @media (max-width: 300px){
-  .price-pill,
-  .chip,
-  .card-info,
-  .title{
-    display: none;
-  }
+  .page-app .row{ grid-template-columns: minmax(0,1fr); }
+  .page-app .shell-head{ flex-wrap: wrap; }
 }
-/* ===== "Niedrige" Displays: Unnötige Zeilen ausblenden ===== */
+
+/* ===== Niedrige Displays (Handy quer): kompakter, aber nichts ausblenden –
+   Preis und Hinweis gehören zur Empfehlung ===== */
 @media (max-height: 500px){
-  .topbar,
-  .station-label,
-  .operator-header,
-  .card-info,
-  .price-pill{
-    display: none;
+  .topbar{ position: static; }
+  .topbar-inner{ padding-top: 6px; padding-bottom: 6px; }
+
+  .page-app .app{
+    padding-top: 8px;
+    padding-bottom: calc(84px + env(safe-area-inset-bottom));
   }
+  .page-app .operator-header{ min-height: 0; margin-bottom: 8px; gap: 6px; }
+  .page-app .operator-logo{ height: 40px; }
+  .page-app .shell-head{ padding: 8px 12px 4px; }
+  .page-app .card-inner{ margin: 0 10px 8px; padding: 6px; }
+  .page-app .station-bar-inner{
+    padding-top: 6px;
+    padding-bottom: calc(6px + env(safe-area-inset-bottom));
+  }
+  .page-app .station-row{
+    grid-template-columns: auto minmax(0,1fr);
+    align-items: center;
+  }
+  .page-app .station-select{ min-height: 44px; padding-top: 8px; padding-bottom: 8px; }
+}
+@media (max-height: 500px) and (min-width: 560px){
+  .page-app .cards{ grid-template-columns: repeat(2, minmax(0,1fr)); align-items: start; }
 }
 
 
@@ -736,8 +776,15 @@ select option{
     background: #121933;
   }
 
-  .logo{
+  .logo,
+  .operator-logo{
     background: rgba(255, 255, 255, .7);
+  }
+
+  /* Dunkle Betreiberlogos wären auf dem dunklen Grund kaum zu sehen */
+  .operator-logo{
+    padding: 6px 10px;
+    border-radius: 6px;
   }
 }
 
@@ -1692,25 +1739,8 @@ html:has(.page-editor){ scroll-padding-top:104px; scroll-padding-bottom:120px; }
 .ed-preview .cards,
 .ed-preview .operator-header,
 .ed-preview .card-shell{ max-width:100%; }
-.ed-preview .title,
-.ed-preview .card-info,
-.ed-preview .operator-title,
-.ed-preview .operator-info,
-.ed-preview .price-pill,
-.ed-preview .chip,
-.ed-preview .shell-title{ overflow-wrap:anywhere; }
-.ed-preview .operator-title{ opacity:1; }
-.ed-preview .operator-info{ opacity:1; }
-.ed-preview .card-shell--secondary{ opacity:1; }
-.ed-preview .chip{ white-space:normal; }
-.ed-preview .price-pill{
-  white-space:pre-line;
-  overflow:visible;
-  text-overflow:clip;
-  line-height:1.25;
-}
-.app--editor .operator-info{ opacity:1; }
-.app--editor .card-shell--secondary{ opacity:1; }
+/* Während des Speicherns gesperrt */
+.ed-main[inert]{ opacity:.6; }
 .ed-yaml{
   margin:12px 0 0;
   padding:12px;
@@ -1752,7 +1782,7 @@ body.ed-dragging::after{
     right:0;
     bottom:0;
     z-index:30;
-    padding-bottom:env(safe-area-inset-bottom);
+    padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     background:color-mix(in srgb, var(--bg0) 94%, transparent);
     border-top:1px solid var(--line-subtle);
     backdrop-filter:blur(10px);

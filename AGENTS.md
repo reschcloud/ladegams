@@ -25,14 +25,14 @@ editor.
 
 ```sh
 # verify: run before finishing a change
-node scripts/check.js
-php scripts/check-php.php   # editor endpoint; needs the PHP CLI (CI runs it)
+node scripts/check.js        # optional argument: another custom_data.yaml to check
+php scripts/check-php.php   # editor endpoint; needs the PHP CLI (CI runs it with 8.1 and 8)
 
 # run locally (all paths are relative, no edits needed)
 python3 -m http.server 8000 --directory app
 
 # release (see "Release")
-./scripts/release.sh X.Y.Z
+./scripts/release.sh X.Y.Z   # NODE=/path PHP=/path if they are not in PATH
 
 # GitHub settings: Dependabot alerts, security updates and private vulnerability
 # reporting must be on (--check to verify)
@@ -44,9 +44,11 @@ python3 -m http.server 8000 --directory app
 - `app/index.html`, `app/app.js` – main page: station picker (YAML order, first operator
   selected), two recommendation cards, operator header.
 - `app/info.html`, `app/info.js` – info page from `meta`: title, intro, paragraphs.
+- `app/config.js` – loading the configuration, shared by all three pages: `fetchConfig` with the
+  example fallback, `loadConfig`, error kinds `network`/`server`/`content` with their texts
+  (`configErrorText`), `safeLink`, `localImage`. Loaded before the page's own script.
 - `app/footer.js` – the footer shared by `info.html` and `editor.html`: privacy/imprint links
-  from `meta` (`safeLink`), installed version, update hint and switch; also
-  `fetchConfigText` with the example fallback. On both pages the footer sits at the end of
+  from `meta` (`safeLink`), installed version, update hint and switch. On both pages the footer sits at the end of
   the page; the editor's loads the links itself (`data-load-links="true"`).
 - Icons are Material Design Icons (Apache-2.0, `THIRD_PARTY_NOTICES.md`), embedded as
   inline SVG paths (`<svg class="icon">` in the pages, `ICONS` in `editor.js`), never as
@@ -59,10 +61,13 @@ python3 -m http.server 8000 --directory app
   (`--ed-font-*`, `--ed-gutter`). Keyboard focus is one global `:focus-visible` rule.
 - `app/custom_data.example.yaml` and `app/example_images/` – the shipped example. The
   operator's own configuration is `app/custom_data.yaml` with logos in `app/custom_images/`;
-  neither is in the repository or the release ZIP. `app.js`, `info.js` and the editor fall
-  back to the example only when `custom_data.yaml` answers 404 (ADR 0008).
-- `app/sw.js`, `app/sw-register.js` – offline cache: precache of the app shell, network-first
-  for pages and the YAML, stale-while-revalidate for everything else.
+  neither is in the repository or the release ZIP. The app falls back to the example only
+  when `custom_data.yaml` answers 404 or with the app's own start page; any other HTML is an
+  error (`config.js`, ADR 0008, 0011).
+- `app/sw.js`, `app/sw-register.js` – offline cache (ADR 0011): precache of the app shell
+  (`CORE_URLS` required, `EXTRA_URLS` optional), network-first with a time limit of 3 s for
+  pages and the YAML, stale-while-revalidate for everything else. Requests from the editor are
+  not handled.
 - `app/version.js`, `app/update-check.js` – installed version and the daily release check.
 - `app/editor.html`, `app/editor.js`, `app/editor-lib.js` – configuration editor for
   maintainers: forms for `custom_data.yaml`, live preview, saving on the server through
@@ -73,7 +78,7 @@ python3 -m http.server 8000 --directory app
 - `app/editor-api.php` – optional save endpoint for the editor (ADR 0007): login with one
   password per installation, writes `custom_data.yaml`, `custom_images/` and
   `custom_backups/`. Covered by `scripts/check-php.php`.
-- `scripts/` – `check.js` and `check-php.php` (verification), `release.sh`,
+- `scripts/` – `check.js` with `check-sw.js` and `check-php.php` (verification), `release.sh`,
   `github-settings.sh`.
 
 ## Invariants and pitfalls
@@ -84,7 +89,12 @@ python3 -m http.server 8000 --directory app
 - **The service worker must fail open.** When the cache API is unavailable (private mode) or
   a handler throws, the request goes to the network. It must never turn a working request
   into a network error. `CACHE_VERSION` in `app/sw.js` equals the release version and is set
-  by `scripts/release.sh`; add every new shell file to `PRECACHE_URLS`.
+  by `scripts/release.sh`.
+- **Own scripts and styles are loaded as `file.js?v=X.Y.Z`** in the three pages, and the
+  service worker caches exactly these addresses. A new file needs `?v=` with the current
+  version in the pages and an entry in `CORE_URLS` (required) or `EXTRA_URLS` (optional).
+  A missing core file must abort the installation, so that the previous version keeps
+  running; `scripts/check.js` compares pages, `version.js` and `sw.js`.
 - `custom_data.example.yaml` is both the shipped example and the reference for the
   configuration format; keep it valid (`scripts/check.js`). Operator
   IDs are strings (the picker compares them strictly), cards are passed by YAML alias
@@ -108,8 +118,8 @@ python3 -m http.server 8000 --directory app
   YAML as a store-only ZIP (`editor-lib.js`, no dependency). SVGs are rebuilt in the
   browser with the same allowlists as the endpoint (`sanitizeSvg`); `scripts/check.js` fails
   when the lists in `editor-lib.js` and `editor-api.php` differ – change both together.
-- Links from the configuration go through `safeLink` in `footer.js` (absolute `https:`,
-  `http:`, `mailto:` only), logos through `localImage` in `app.js` (own origin only); text
+- Links from the configuration go through `safeLink` in `config.js` (absolute `https:`,
+  `http:`, `mailto:` only), logos through `localImage` in `config.js` (own origin only); text
   from it is set with `textContent` or escaped. The editor checks that its YAML parses
   again before every save or export – keep that when touching the emitter.
 - `editor-api.php` is the attack surface of an installation (ADR 0007). It writes only
@@ -122,7 +132,10 @@ python3 -m http.server 8000 --directory app
   session token and HTTPS (only `php -S` is exempt, never 127.0.0.1). The session cookie is
   always `Secure` outside `php -S`, named per installation, and only created by a login.
   Failed logins are counted before the password check; login and `hash` never queue
-  behind a lock (429 instead). SVGs are parsed and rebuilt from the allowlists
+  behind a lock (429 instead). A request without a valid login leaves no session file.
+  `custom_data.yaml` as a symbolic link is refused. Stylesheets in SVGs are checked as a whole
+  (`css_ok`, also in `editor-lib.js`), a failing check counts as refused. What the endpoint
+  does not protect against is in ADR 0013. SVGs are parsed and rebuilt from the allowlists
   `SVG_ELEMENTS`/`SVG_ATTRIBUTES` – extend those lists, never add a deny-list. Writes go
   through a temporary file and `rename`, after a backup and a version check. Do not loosen
   any of this without a new ADR; extend `scripts/check-php.php` with every change.
@@ -133,7 +146,10 @@ python3 -m http.server 8000 --directory app
   `status` and `hash` (409 `reason: manual`); the editor shows only file actions and
   downloads plus the collapsed switch section. In web-managed mode it shows only login,
   save, backups and the export link. Mark mode-specific elements in `editor.html` with
-  `data-mode="manual|web"`; never add a way to switch modes from the browser.
+  `data-mode="manual|web|unknown"`; never add a way to switch modes from the browser.
+  `unknown` (ADR 0012) applies when the server gives no clear answer: no saving, no manual
+  file actions, only retry and the export. The export is available without login.
+  While saving, the forms are locked; changes made since then stay "unsaved".
   Web-managed mode shows no IDs, file names or paths (`plainView()` in `editor.js`,
   `validate(model, { plain: true })`): the editor assigns station IDs itself, repairs
   empty, duplicate or blank-containing ones on load (`repairOperatorIds`) and handles
@@ -155,13 +171,16 @@ python3 -m http.server 8000 --directory app
 There is no test framework. `node scripts/check.js` verifies JavaScript syntax, the
 manifest, the structure of `custom_data.example.yaml`, unique operator IDs, the existence of
 every referenced logo (case-sensitive), the YAML emitter and the SVG rebuild of
-`editor-lib.js`. `php scripts/check-php.php` lints the PHP files and runs
+`editor-lib.js`, loading the configuration, the update check, the versions in the pages and
+the service worker against a fake cache and network (`check-sw.js`). `php scripts/check-php.php` lints the PHP files and runs
 the editor endpoint on PHP's built-in server, starting like a fresh installation without
 `custom_data.yaml`, through setup, throttling, login, cookie flags, logo uploads, the logo list, quota and
-the SVG rebuild, saving, backups, conflict, logout, lockout and a broken access file (about
+the SVG rebuild, saving, backups, conflict, logout, lockout and a broken access file; with
+`php-cgi` also the behavior under HTTPS (`REQUIRE_CGI=1` turns a missing one into a failure; about
 20 s, because failed logins are slowed down). The SVG part needs the PHP extension `dom` (Fedora:
 `php-xml`); without it the test says so and checks only the refusal. CI runs
-both together with `reuse lint`, `shellcheck` and a gitleaks scan.
+the PHP test with the oldest supported and the current version in the official `php:*-cgi`
+images, together with `check.js`, `reuse lint`, `shellcheck` and a gitleaks scan.
 
 Smoke test in a browser: serve a scratch copy of `app/`, check both recommendation cards and
 switching operators, open `info.html` for the `meta` fields and the version, then stop the
@@ -175,8 +194,8 @@ HTTP.
   manual steps), MAJOR = something must be done by hand during the update.
 - Write `docs/release-notes/vX.Y.Z.md` first (German, from the user's point of view; sections
   `## Neu`, `## Geändert`, `## Behoben` as needed; always `## Beim Update beachten`,
-  "Nichts." if nothing), then run `./scripts/release.sh X.Y.Z`. It sets `APP_VERSION` in
-  `app/version.js` and `CACHE_VERSION` in `app/sw.js`, commits, creates an annotated tag and
+  "Nichts." if nothing), then run `./scripts/release.sh X.Y.Z`. It runs the checks, sets `APP_VERSION` in
+  `app/version.js`, `CACHE_VERSION` in `app/sw.js` and `?v=` in the three pages, commits, creates an annotated tag and
   pushes.
 - The tag starts `.github/workflows/release.yml`: checks → `dist/ladegams.zip` → GitHub
   release with the notes. The release comes last, because the app's update check trusts

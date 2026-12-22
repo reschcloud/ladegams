@@ -1,6 +1,6 @@
 # 0009 – Two operating modes: manual YAML or web-managed, switched only on the server
 
-- Status: accepted
+- Status: accepted; outage handling amended by [0012](0012-unknown-operating-mode.md)
 - Date: 2026-12-14
 - Amends: [0007](0007-editor-save-endpoint.md)
 

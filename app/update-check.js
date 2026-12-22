@@ -85,13 +85,13 @@
     if (!parse(current) || load(ENABLED) === false) return null;
 
     let cached = load(KEY);
-    if (force || !cached || Date.now() - cached.checkedAt > INTERVAL_MS) {
+    if (force || !cached || !(Date.now() - cached.checkedAt <= INTERVAL_MS)) {
       if (navigator.onLine !== false) {
         const latest = await fetchLatest();
-        if (latest) {
-          cached = { checkedAt: Date.now(), version: latest.version, url: latest.url };
-          save(KEY, cached);
-        }
+        // Auch einen Fehlversuch (offline, Rate-Limit) merken: höchstens eine Anfrage
+        // pro Tag. Die zuletzt bekannte Version bleibt dabei erhalten.
+        cached = Object.assign({}, cached, latest, { checkedAt: Date.now() });
+        save(KEY, cached);
       }
     }
 
