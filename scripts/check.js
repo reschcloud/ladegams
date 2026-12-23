@@ -14,6 +14,7 @@
  *  - Betreiber-IDs sind eindeutig und Strings
  *  - Regeln für Links, Logos und den Rückfall auf das Beispiel (config.js)
  *  - Service Worker: Vorladen, Versionswechsel, Offline-Betrieb (check-sw.js)
+ *  - Teile des Editors: Reihenfolge und Verweise untereinander (ADR 0014)
  *  - Versionen und versionierte Adressen in den HTML-Seiten
  *
  * Exit-Code 1, sobald ein Fehler gefunden wird. Wird in der CI ausgeführt.
@@ -582,6 +583,46 @@ for (const page of ["info.html", "editor.html"]) {
   const hint = /<p class="update-command">([\s\S]*?)<\/p>/.exec(fs.readFileSync(path.join(APP, page), "utf8"));
   if (!hint || /ersetzen/.test(hint[1]) || !/entpacken/.test(hint[1])) {
     fail(`app/${page}: Der Update-Hinweis muss zum Entpacken über die Installation raten`);
+  }
+}
+
+/* -------------------------------------------------------- Teile des Editors */
+
+// Die Skripte des Editors teilen sich window.EditorApp (ADR 0014). Ein Tippfehler in
+// einem Verweis fiele sonst erst beim Klick auf den passenden Knopf auf.
+{
+  const html = fs.readFileSync(path.join(APP, "editor.html"), "utf8");
+  const loaded = [...html.matchAll(/src="(editor[^"?]*\.js)\?/g)].map((m) => m[1]).filter((f) => f !== "editor-lib.js");
+  const present = fs.readdirSync(APP).filter((f) => /^editor.*\.js$/.test(f) && f !== "editor-lib.js");
+  if (loaded[0] !== "editor-core.js" || loaded[loaded.length - 1] !== "editor.js") {
+    fail("app/editor.html: editor-core.js muss als erster, editor.js als letzter Teil des Editors geladen werden");
+  }
+  for (const file of present) if (!loaded.includes(file)) fail(`app/editor.html: ${file} wird nicht geladen`);
+
+  const names = (list) => list.split(",").map((name) => name.trim()).filter(Boolean);
+  const listIn = (source, pattern) => names((pattern.exec(source) || ["", ""])[1]);
+  const sources = new Map(loaded.map((file) => [file, fs.readFileSync(path.join(APP, file), "utf8")]));
+  const core = sources.get("editor-core.js") || "";
+  const shared = listIn(core, /window\.EditorApp = \{([^}]*)\};/);
+  const state = new Set([...core.matchAll(/^    (\w+): /gm)].map((m) => m[1]));
+  const offered = new Map();
+  for (const [file, source] of sources) {
+    for (const name of listIn(source, /Object\.assign\(E, \{([^}]*)\}\);/)) {
+      if (offered.has(name) || shared.includes(name)) fail(`app/${file}: ${name} gibt es in EditorApp schon`);
+      offered.set(name, file);
+    }
+  }
+  if (!shared.length || !offered.size) fail("app/editor-core.js: Verweise zwischen den Teilen des Editors nicht erkannt");
+  for (const [file, source] of sources) {
+    for (const name of listIn(source, /const \{([^}]*)\} = E;/)) {
+      if (!shared.includes(name)) fail(`app/${file}: ${name} fehlt in editor-core.js`);
+    }
+    for (const [, name] of source.matchAll(/(?<!\w|\w\.)E\.(\w+)/g)) {
+      if (!offered.has(name)) fail(`app/${file}: E.${name} stellt kein Teil des Editors bereit`);
+    }
+    for (const [, name] of source.matchAll(/(?<!\w|\w\.)S\.(\w+)/g)) {
+      if (!state.has(name)) fail(`app/${file}: S.${name} fehlt im Zustand in editor-core.js`);
+    }
   }
 }
 

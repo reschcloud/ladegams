@@ -22,3 +22,4 @@ Accepted ADRs are not rewritten – a changed decision gets a new ADR and the ol
 | [0011](0011-consistent-offline-cache.md) | Keep the offline cache consistent per version, with a time limit for the network | accepted | 2026-12-22 |
 | [0012](0012-unknown-operating-mode.md) | Decide the operating mode only on a clear answer of the server | accepted | 2026-12-22 |
 | [0013](0013-limits-of-the-endpoint-protection.md) | Record what the save endpoint does not protect against | accepted | 2026-12-22 |
+| [0014](0014-split-the-editor-script.md) | Split the editor script into classic scripts that share one object | accepted | 2026-12-23 |

@@ -7,7 +7,7 @@ in [REUSE.toml](REUSE.toml).
 | Bestandteil | Version | Lizenz | Dateien | Lizenztext |
 |---|---|---|---|---|
 | js-yaml | 4.3.3 | MIT | `app/js-yaml/js-yaml.min.js` | `app/js-yaml/LICENSE` |
-| Material Design Icons (Pictogrammers, teils von Google) | 7.4.47 | Apache License 2.0 | Symbolpfade in `app/index.html`, `app/info.html`, `app/editor.html`, `app/editor.js` | `LICENSES/Apache-2.0.txt` |
+| Material Design Icons (Pictogrammers, teils von Google) | 7.4.47 | Apache License 2.0 | Symbolpfade in `app/index.html`, `app/info.html`, `app/editor.html`, `app/editor-core.js` | `LICENSES/Apache-2.0.txt` |
 | SUSE-Font (variable Schrift, normal und kursiv) | – | SIL Open Font License 1.1 | `app/fonts/suse/SUSE[wght].ttf`, `app/fonts/suse/SUSE-Italic[wght].ttf` | `app/fonts/suse/OFL.txt` |
 
 `js-yaml.min.js` ist `dist/js-yaml.min.js` aus dem npm-Paket `js-yaml@4.3.3` (Integrität

@@ -51,7 +51,7 @@ python3 -m http.server 8000 --directory app
   from `meta` (`safeLink`), installed version, update hint and switch. On both pages the footer sits at the end of
   the page; the editor's loads the links itself (`data-load-links="true"`).
 - Icons are Material Design Icons (Apache-2.0, `THIRD_PARTY_NOTICES.md`), embedded as
-  inline SVG paths (`<svg class="icon">` in the pages, `ICONS` in `editor.js`), never as
+  inline SVG paths (`<svg class="icon">` in the pages, `ICONS` in `editor-core.js`), never as
   a font or a remote file. Add a new icon by copying its path from `@mdi/svg` and listing
   it in the notices. The logo in the top bar links to `index.html` (`.brand-home`).
 - `app/style.css` – all styles. App, info page and editor share one set of tokens on
@@ -69,12 +69,16 @@ python3 -m http.server 8000 --directory app
   pages and the YAML, stale-while-revalidate for everything else. Requests from the editor are
   not handled.
 - `app/version.js`, `app/update-check.js` – installed version and the daily release check.
-- `app/editor.html`, `app/editor.js`, `app/editor-lib.js` – configuration editor for
+- `app/editor.html`, `app/editor*.js` – configuration editor for
   maintainers: forms for `custom_data.yaml`, live preview, saving on the server through
   `editor-api.php` or export as YAML or as a ZIP with `custom_data.yaml` and
   `custom_images/`. `editor-lib.js` holds the DOM-free logic (model,
   YAML emitter, ZIP writer, validation, SVG rebuild for the ZIP) and is covered by
-  `scripts/check.js`.
+  `scripts/check.js`. The interface is split into `editor-core.js` (state, helpers, frame
+  check), `editor-preview.js`, `editor-logos.js`, `editor-server.js` (mode, login, saving,
+  backups) and `editor.js` (forms, checks, loading, files, start). They share
+  `window.EditorApp` (ADR 0014): shared state only as `S.x`, functions of another part only
+  as `E.x()`, published with `Object.assign(E, { … })`.
 - `app/editor-api.php` – optional save endpoint for the editor (ADR 0007): login with one
   password per installation, writes `custom_data.yaml`, `custom_images/` and
   `custom_backups/`. Covered by `scripts/check-php.php`.
@@ -109,7 +113,7 @@ python3 -m http.server 8000 --directory app
 - The editor is a maintenance tool, not part of the app: keep `editor.*` and
   `editor-api.php` out of `PRECACHE_URLS` (the service worker never handles `.php`) and
   `noindex`; the only entry point is the "Konfiguration" link in the
-  info footer, and `editor.js` refuses to run in a frame. Its YAML output must stay
+  info footer, and `editor-core.js` refuses to run in a frame. Its YAML output must stay
   round-trip-stable — `scripts/check.js` parses `custom_data.example.yaml` through
   `editor-lib.js` and compares the result; keep that green when changing the emitter. Keys
   that are not plain names are quoted; extra fields are copied without alias cycles.
@@ -150,7 +154,7 @@ python3 -m http.server 8000 --directory app
   `unknown` (ADR 0012) applies when the server gives no clear answer: no saving, no manual
   file actions, only retry and the export. The export is available without login.
   While saving, the forms are locked; changes made since then stay "unsaved".
-  Web-managed mode shows no IDs, file names or paths (`plainView()` in `editor.js`,
+  Web-managed mode shows no IDs, file names or paths (`plainView()` in `editor-core.js`,
   `validate(model, { plain: true })`): the editor assigns station IDs itself, repairs
   empty, duplicate or blank-containing ones on load (`repairOperatorIds`) and handles
   logos only by upload, replace, remove and "Vorhandenes …" (`#logoDialog`: every logo the
@@ -171,7 +175,7 @@ python3 -m http.server 8000 --directory app
 There is no test framework. `node scripts/check.js` verifies JavaScript syntax, the
 manifest, the structure of `custom_data.example.yaml`, unique operator IDs, the existence of
 every referenced logo (case-sensitive), the YAML emitter and the SVG rebuild of
-`editor-lib.js`, loading the configuration, the update check, the versions in the pages and
+`editor-lib.js`, the references between the editor's scripts, loading the configuration, the update check, the versions in the pages and
 the service worker against a fake cache and network (`check-sw.js`). `php scripts/check-php.php` lints the PHP files and runs
 the editor endpoint on PHP's built-in server, starting like a fresh installation without
 `custom_data.yaml`, through setup, throttling, login, cookie flags, logo uploads, the logo list, quota and

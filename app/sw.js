@@ -306,9 +306,9 @@ self.addEventListener("fetch", (event) => {
   }
   if (url.origin !== self.location.origin) return;
 
-  // Der Editor (editor.html, editor.js, editor-lib.js, editor-api.php) ist ein
+  // Der Editor (editor.html, editor.js, editor-*.js, editor-api.php) ist ein
   // Wartungswerkzeug: nie zwischenspeichern, immer frisch vom Server.
-  if (url.pathname.endsWith(".php") || /\/editor(-lib)?\.(html|js)$/.test(url.pathname)) return;
+  if (url.pathname.endsWith(".php") || /\/editor(-[a-z]+)?\.(html|js)$/.test(url.pathname)) return;
 
   if (request.mode !== "navigate" && fromEditor(request)) return;
 

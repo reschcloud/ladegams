@@ -161,6 +161,9 @@ module.exports = async function checkServiceWorker(fail) {
     expect("Editor: YAML nicht abgefangen", await read(sw.get("custom_data.yaml", editor)), "nicht behandelt");
     expect("Editor: Logo nicht abgefangen", await read(sw.get("custom_images/a.png", editor)), "nicht behandelt");
     expect("Endpunkt nicht abgefangen", await read(sw.get("editor-api.php")), "nicht behandelt");
+    for (const file of ["editor.js", "editor-lib.js", "editor-core.js", "editor-server.js"]) {
+      expect(`${file} nicht abgefangen`, await read(sw.get(file)), "nicht behandelt");
+    }
     expect("Editor-Seite nicht abgefangen", await read(sw.get("editor.html", { mode: "navigate" })), "nicht behandelt");
 
     // Datei gelöscht: offline erscheint das Beispiel wie zuletzt online, bei 500 nicht
