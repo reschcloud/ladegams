@@ -28,7 +28,7 @@
  * CACHE_VERSION setzt scripts/release.sh; sie entspricht der Version der App.
  */
 
-const CACHE_VERSION = "3.8.0";
+const CACHE_VERSION = "3.8.1";
 const PRECACHE = `ladegams-precache-${CACHE_VERSION}`;
 const RUNTIME = `ladegams-runtime-${CACHE_VERSION}`;
 
